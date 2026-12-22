@@ -2480,8 +2480,7 @@
   gap: 8px;
   border-bottom: 1px solid var(--codex-ui-border);
   padding: 6px 10px 6px 12px;
-  background: var(--codex-ui-header-bg);
-  backdrop-filter: blur(12px);
+  background: var(--codex-ui-surface);
 }
 
 .codex-ui-widget-header-start {

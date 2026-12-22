@@ -89,6 +89,12 @@ describe("default Codex UI styles", () => {
     for (const selector of requiredSelectors) {
       expect(styles).toContain(selector);
     }
+
+    const headerRule = styles.match(/\.codex-ui-widget-header\s*\{[^}]*\}/);
+    expect(headerRule?.[0]).toBeDefined();
+    expect(headerRule?.[0]).not.toMatch(
+      /\b(backdrop-filter|filter|transform|contain)\s*:/,
+    );
   });
 });
 
