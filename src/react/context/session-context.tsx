@@ -410,6 +410,10 @@ export function CodexSessionProvider({
   );
 }
 
+export function useOptionalCodexSessions(): CodexSessionController | null {
+  return useContext(CodexSessionContext);
+}
+
 export function useCodexSessions() {
   const context = useContext(CodexSessionContext);
   if (!context) {

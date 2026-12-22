@@ -55,6 +55,41 @@ describe("default Codex UI styles", () => {
       expect(styles).toContain(`var(${variable})`);
     }
   });
+
+  it("avoids @layer, removes dead selectors, and includes 0.179.0 and widget styles", () => {
+    expect(styles).not.toContain("@layer");
+    expect(styles).not.toContain(".codex-ui-plain-text");
+
+    const requiredTokens = [
+      "--codex-ui-shadow-sm",
+      "--codex-ui-shadow-md",
+      "--codex-ui-shadow-lg",
+      "--codex-ui-backdrop",
+      "--codex-ui-overlay-btn-bg",
+      "--codex-ui-overlay-btn-text",
+      "--codex-ui-z-widget",
+      "--codex-ui-widget-width",
+      "--codex-ui-widget-height",
+    ];
+    for (const token of requiredTokens) {
+      expect(styles).toContain(`${token}:`);
+      expect(styles).toContain(`var(${token})`);
+    }
+
+    const requiredSelectors = [
+      ".codex-ui-user-input-card",
+      ".codex-ui-agent-questions",
+      ".codex-ui-question-option",
+      ".codex-ui-composer.is-steering",
+      ".codex-ui-widget",
+      ".codex-ui-widget-launcher",
+      ".codex-ui-widget-panel",
+      ".codex-ui-widget-header",
+    ];
+    for (const selector of requiredSelectors) {
+      expect(styles).toContain(selector);
+    }
+  });
 });
 
 function readHexVariable(name: string) {

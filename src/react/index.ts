@@ -66,10 +66,19 @@ export {
   type CodexTurnProps,
 } from "./components/thread/CodexTurn.js";
 export {
+  CodexFloatingWidget,
+  type CodexFloatingWidgetLauncherInfo,
+  type CodexFloatingWidgetLocale,
+  type CodexFloatingWidgetMode,
+  type CodexFloatingWidgetPosition,
+  type CodexFloatingWidgetProps,
+} from "./components/widget/CodexFloatingWidget.js";
+export {
   type CodexSessionController,
   CodexSessionProvider,
   type CodexSessionProviderProps,
   useCodexSessions,
+  useOptionalCodexSessions,
 } from "./context/session-context.js";
 export {
   type CodexDynamicToolContentItem,

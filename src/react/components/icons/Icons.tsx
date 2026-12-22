@@ -117,3 +117,45 @@ export function SessionIcon({
     </svg>
   );
 }
+
+export function WidgetIcon({
+  name,
+}: {
+  name: "chat" | "close" | "drawer" | "popover";
+}) {
+  const paths = {
+    chat: (
+      <path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7A2.5 2.5 0 0 1 16.5 16H11l-4 3.5V16H7.5A2.5 2.5 0 0 1 5 13.5v-7Z" />
+    ),
+    close: <path d="m6 6 12 12M18 6 6 18" />,
+    drawer: (
+      <>
+        <rect height="16" rx="2.5" width="18" x="3" y="4" />
+        <path d="M14 4v16" />
+      </>
+    ),
+    popover: (
+      <>
+        <rect height="16" rx="2.5" width="18" x="3" y="4" />
+        <rect height="7" rx="1.5" width="7" x="11" y="10" />
+      </>
+    ),
+  };
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-widget-icon"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <g
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      >
+        {paths[name]}
+      </g>
+    </svg>
+  );
+}
