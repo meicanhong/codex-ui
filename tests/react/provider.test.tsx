@@ -990,7 +990,8 @@ describe("CodexThreadProvider", () => {
     ).toBeTruthy();
     expect(screen.getByText("/workspace/service")).toBeTruthy();
     expect(screen.getByText("api.example.com")).toBeTruthy();
-    expect(screen.getAllByText("/workspace/src/customer.ts")).toHaveLength(2);
+    expect(screen.getByText("/workspace/src/customer.ts")).toBeTruthy();
+    expect(screen.getByText("customer.ts")).toBeTruthy();
     expect(screen.getByText("/workspace/src")).toBeTruthy();
   });
 

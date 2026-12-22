@@ -162,14 +162,15 @@ describe("CodexThreadView", () => {
     const html = renderToStaticMarkup(<CodexThreadView state={state} />);
     expect(html).toContain("第一行\n第二行");
     expect(html).toContain("Checking the schema");
-    expect(html).toContain("Hook 内容");
+    expect(html).not.toContain("Hook 内容");
     expect(html).toContain("Used StarRocks");
     expect(html).toContain("codex-ui-tool-heading is-inline");
     expect(html).toContain(
       '<code class="codex-ui-tool-inline-detail">query</code>',
     );
     expect(html).toContain("codex-ui-tool-wrench");
-    expect(html).toContain("openPage");
+    expect(html).toContain("Codex App Server");
+    expect(html).not.toContain("codex-ui-tool-details");
     expect(html).toContain("generated.png");
     expect(html).toContain("input.png");
     expect(html).toContain("答案第一行\n答案第二行");
@@ -220,14 +221,12 @@ describe("CodexThreadView", () => {
       "/tmp/local.png",
       "$schema",
       "@customer",
-      "Hook prompt text",
       "Commentary message",
       "Plan item text",
       "Reasoning summary",
       "Ran a command",
-      "command-output",
       "Edited files",
-      "/tmp/add.ts",
+      "add.ts",
       "Used analytics",
       "Used lookupCustomer",
       "Coordinated agents",
@@ -242,5 +241,7 @@ describe("CodexThreadView", () => {
     ];
     for (const content of visibleContent) expect(html).toContain(content);
     expect(html).not.toContain("private reasoning");
+    expect(html).not.toContain("Hook prompt text");
+    expect(html).not.toContain("codex-ui-tool-details");
   });
 });

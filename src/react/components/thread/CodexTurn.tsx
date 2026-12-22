@@ -26,7 +26,7 @@ import { CodexAgentMessage } from "../items/CodexAgentMessage.js";
 import { CodexReasoning } from "../items/CodexReasoning.js";
 import { CodexToolCall } from "../items/CodexToolCall.js";
 import { CodexUserMessage } from "../items/CodexUserMessage.js";
-import { getItemError, ToolDetails } from "../items/ToolDetails.js";
+import { getItemError } from "../items/ToolDetails.js";
 import { CodexRenderedError } from "./CodexError.js";
 import { CodexPlan } from "./CodexPlan.js";
 import { CodexRunStatus } from "./CodexRunStatus.js";
@@ -125,6 +125,9 @@ function CodexTurnInner({
     ) {
       finals.push(entry);
     } else {
+      if (entry.item.type === "hookPrompt" && !config.renderItem) {
+        continue;
+      }
       process.push(entry);
       if (
         entry.item.type === "imageGeneration" &&
@@ -143,9 +146,8 @@ function CodexTurnInner({
     }
   }
 
-  const hasProcess =
-    process.length > 0 || Boolean(turn.plan) || Boolean(turn.diff);
-  const stepCount = process.length + (turn.plan ? 1 : 0) + (turn.diff ? 1 : 0);
+  const hasProcess = process.length > 0 || Boolean(turn.plan);
+  const stepCount = process.length + (turn.plan ? 1 : 0);
   const showProcess =
     turn.status !== "completed" || hasProcess || Boolean(turn.error);
 
@@ -242,19 +244,6 @@ function CodexTurnInner({
                   </div>
                 );
               })}
-              {turn.diff ? (
-                <div className="codex-ui-timeline-step" data-state="completed">
-                  <span aria-hidden="true" className="codex-ui-timeline-node">
-                    <CheckIcon />
-                  </span>
-                  <div className="codex-ui-timeline-content">
-                    <ToolDetails
-                      label={config.labels.changes}
-                      text={turn.diff}
-                    />
-                  </div>
-                </div>
-              ) : null}
               {turn.status === "inProgress" && process.length === 0 ? (
                 <div className="codex-ui-timeline-step" data-state="running">
                   <span aria-hidden="true" className="codex-ui-timeline-node">

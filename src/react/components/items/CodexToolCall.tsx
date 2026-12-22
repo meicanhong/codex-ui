@@ -9,7 +9,7 @@ import {
   joinClassNames,
 } from "../../presentation.js";
 import { Spinner, ToolIcon } from "../icons/Icons.js";
-import { getItemDetails, getItemError, ToolDetails } from "./ToolDetails.js";
+import { getItemError } from "./ToolDetails.js";
 
 export type CodexToolCallProps = {
   itemState: CodexItemState;
@@ -35,7 +35,6 @@ export function CodexToolCall({
   if (!presentation) return null;
   const item = itemState.item;
   const itemError = getItemError(itemState);
-  const itemDetails = getItemDetails(itemState);
   const isMcpToolCall = item.type === "mcpToolCall";
   const stepDurationMs = getItemDurationMs(itemState);
   const stepDuration =
@@ -80,9 +79,6 @@ export function CodexToolCall({
         ))}
         {itemError ? (
           <div className="codex-ui-tool-error">{itemError}</div>
-        ) : null}
-        {itemDetails ? (
-          <ToolDetails label={config.labels.details} text={itemDetails} />
         ) : null}
         {!hideGeneratedImage &&
         item.type === "imageGeneration" &&

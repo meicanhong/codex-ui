@@ -35,7 +35,7 @@ export function defaultToolPresentation(
               : done
                 ? "Ran a command"
                 : "Running a command",
-        detail: item.command || null,
+        detail: summarizeCommand(item.command),
       };
     case "fileChange":
       return {
@@ -47,7 +47,7 @@ export function defaultToolPresentation(
               : done
                 ? "Edited files"
                 : "Editing files",
-        detail: item.changes.map((change) => change.path).join(", ") || null,
+        detail: summarizeFilePaths(item.changes.map((change) => change.path)),
       };
     case "mcpToolCall":
       return {
@@ -179,4 +179,23 @@ export function truncateText(value: string, limit: number) {
 
 export function joinClassNames(...values: Array<string | undefined>) {
   return values.filter(Boolean).join(" ");
+}
+
+function summarizeCommand(command: string): string | null {
+  const trimmed = command.trim();
+  if (!trimmed) return null;
+  const unwrapped = trimmed.replace(
+    /^(?:\/(?:usr\/)?bin\/(?:zsh|bash|sh)\s+-(?:l?c)\s+)(["'])(.*)\1$/s,
+    "$2",
+  );
+  const singleLine = unwrapped.replace(/\s+/g, " ").trim();
+  if (!singleLine) return null;
+  return singleLine.length > 72 ? `${singleLine.slice(0, 71)}…` : singleLine;
+}
+
+function summarizeFilePaths(paths: string[]): string | null {
+  if (paths.length === 0) return null;
+  const names = paths.map((entry) => entry.split("/").pop() || entry);
+  if (names.length <= 2) return names.join(", ");
+  return `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
 }
