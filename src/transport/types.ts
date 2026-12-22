@@ -3,6 +3,9 @@ import type {
   CodexAppServerEnvelope,
   CodexJsonObject,
   CodexJsonValue,
+  CodexModelOption,
+  CodexSkillOption,
+  CodexUserInput,
 } from "../core/index.js";
 
 export type CodexRuntimeStatus = {
@@ -23,6 +26,12 @@ export type CodexTransportCapabilities = {
   backgroundTurns?: boolean;
   /** Whether this host accepts native Codex image inputs on a turn. */
   imageInput?: boolean;
+  /** Whether this host supports steering an in-progress turn. */
+  steer?: boolean;
+  /** Whether this host exposes selectable models. */
+  models?: boolean;
+  /** Whether this host exposes selectable skills. */
+  skills?: boolean;
 };
 
 export type CodexImageInput = {
@@ -38,6 +47,13 @@ export type CodexStartTurnRequest = {
   message: string;
   images?: readonly CodexImageInput[];
   clientTurnId?: string;
+};
+
+export type CodexSteerTurnRequest = {
+  threadId: string;
+  expectedTurnId: string;
+  input: CodexUserInput[];
+  clientUserMessageId?: string | null;
 };
 
 export type CodexBackgroundTurnStatus =
@@ -80,6 +96,12 @@ export interface CodexTransport {
     turnId: string;
   }): Promise<void>;
   interruptTurn(request: { threadId: string; turnId: string }): Promise<void>;
+  steerTurn?(
+    request: CodexSteerTurnRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<void>;
+  listModels?(options?: { signal?: AbortSignal }): Promise<CodexModelOption[]>;
+  listSkills?(options?: { signal?: AbortSignal }): Promise<CodexSkillOption[]>;
   loadThread(request: {
     threadId: string;
     conversationId?: string;

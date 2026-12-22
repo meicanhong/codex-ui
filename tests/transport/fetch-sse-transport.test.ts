@@ -724,4 +724,198 @@ describe("createFetchSseCodexTransport", () => {
       errorCode: "codex_runtime_starting",
     });
   });
+
+  it("enforces connect timeout on subscribeBackgroundTurn and clears it once connected", async () => {
+    const hangingTransport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      backgroundTurns: {
+        activeTurnUrl: "/active",
+        eventsUrl: "/events",
+        interruptUrl: "/interrupt",
+      },
+      turnStartTimeoutMs: 10,
+      backgroundReconnectAttempts: 0,
+      backgroundReconnectDelayMs: 0,
+      fetch: vi.fn<typeof fetch>(() => new Promise<Response>(() => {})),
+    });
+
+    const hangingSubscribe = hangingTransport.subscribeBackgroundTurn;
+    expect(hangingSubscribe).toBeDefined();
+    if (!hangingSubscribe) return;
+    await expect(
+      collectTurn(
+        hangingSubscribe({
+          conversationId: "conv-1",
+          turnId: "turn-1",
+        }),
+      ),
+    ).rejects.toMatchObject<CodexTransportError>({
+      code: "codex_turn_subscription_unavailable",
+    });
+
+    const completed = {
+      kind: "notification",
+      method: "turn/completed",
+      params: {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "completed" },
+      },
+      sequence: 1,
+      receivedAt: 1,
+      raw: {},
+    };
+    const slowStreamResponse = new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          globalThis.setTimeout(() => {
+            controller.enqueue(
+              encoder.encode(
+                `event: app_server_event\nid: 1\ndata: ${JSON.stringify(completed)}\n\nevent: completed\nid: 2\ndata: {}\n\n`,
+              ),
+            );
+            controller.close();
+          }, 25);
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "text/event-stream" } },
+    );
+    const streamingTransport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      backgroundTurns: {
+        activeTurnUrl: "/active",
+        eventsUrl: "/events",
+        interruptUrl: "/interrupt",
+      },
+      turnStartTimeoutMs: 5,
+      streamIdleTimeoutMs: 100,
+      backgroundReconnectAttempts: 0,
+      fetch: vi.fn<typeof fetch>().mockResolvedValue(slowStreamResponse),
+    });
+
+    const streamingSubscribe = streamingTransport.subscribeBackgroundTurn;
+    expect(streamingSubscribe).toBeDefined();
+    if (!streamingSubscribe) return;
+    await expect(
+      collectTurn(
+        streamingSubscribe({
+          conversationId: "conv-1",
+          turnId: "turn-1",
+        }),
+      ),
+    ).resolves.toMatchObject([{ method: "turn/completed" }]);
+  });
+
+  it("supports optional 0.179.0 steerTurn, listModels, and listSkills capabilities", async () => {
+    const unconfigured = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      fetch: vi.fn<typeof fetch>(),
+    });
+    expect(unconfigured.capabilities.steer).toBeUndefined();
+    expect(unconfigured.capabilities.models).toBeUndefined();
+    expect(unconfigured.capabilities.skills).toBeUndefined();
+    await expect(
+      unconfigured.steerTurn?.({
+        threadId: "thread-1",
+        expectedTurnId: "turn-1",
+        input: [{ type: "text", text: "focus on tests", text_elements: [] }],
+      }),
+    ).rejects.toMatchObject({ code: "codex_transport_capability_unsupported" });
+    await expect(unconfigured.listModels?.()).rejects.toMatchObject({
+      code: "codex_transport_capability_unsupported",
+    });
+    await expect(unconfigured.listSkills?.()).rejects.toMatchObject({
+      code: "codex_transport_capability_unsupported",
+    });
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          models: [
+            {
+              id: "gpt-5.4",
+              model: "gpt-5.4",
+              displayName: "GPT-5.4",
+              description: "Flagship",
+              isDefault: true,
+              defaultReasoningEffort: "high",
+              inputModalities: ["text", "image"],
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          skills: [
+            {
+              name: "starrocks",
+              description: "StarRocks tuning",
+              path: "/skills/starrocks/SKILL.md",
+              scope: "user",
+              enabled: true,
+              pluginId: null,
+            },
+          ],
+        }),
+      );
+
+    const transport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      steerTurnUrl: (threadId, turnId) =>
+        `/threads/${threadId}/turns/${turnId}/steer`,
+      modelsUrl: "/models",
+      skillsUrl: "/skills",
+      fetch: fetchMock,
+    });
+    expect(transport.capabilities.steer).toBe(true);
+    expect(transport.capabilities.models).toBe(true);
+    expect(transport.capabilities.skills).toBe(true);
+
+    await transport.steerTurn?.({
+      threadId: "thread-1",
+      expectedTurnId: "turn-1",
+      input: [{ type: "text", text: "add tests", text_elements: [] }],
+      clientUserMessageId: "msg-1",
+    });
+    const models = await transport.listModels?.();
+    const skills = await transport.listSkills?.();
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/threads/thread-1/turns/turn-1/steer",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          thread_id: "thread-1",
+          expected_turn_id: "turn-1",
+          input: [{ type: "text", text: "add tests", text_elements: [] }],
+          client_user_message_id: "msg-1",
+        }),
+      }),
+    );
+    expect(models).toMatchObject([
+      {
+        id: "gpt-5.4",
+        model: "gpt-5.4",
+        displayName: "GPT-5.4",
+        isDefault: true,
+        defaultReasoningEffort: "high",
+        inputModalities: ["text", "image"],
+      },
+    ]);
+    expect(skills).toMatchObject([
+      {
+        name: "starrocks",
+        description: "StarRocks tuning",
+        path: "/skills/starrocks/SKILL.md",
+        scope: "user",
+        enabled: true,
+      },
+    ]);
+  });
 });

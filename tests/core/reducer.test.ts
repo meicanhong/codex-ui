@@ -999,4 +999,137 @@ describe("reduceCodexEvent", () => {
       }),
     ).toEqual(createCodexThreadState("thread-2"));
   });
+
+  it("ignores late mcpToolCall progress events after the item is completed", () => {
+    const state = replayCodexEvents([
+      notification(1, "item/completed", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        item: {
+          type: "mcpToolCall",
+          id: "mcp-1",
+          server: "analytics",
+          tool: "query",
+          status: "completed",
+          arguments: {},
+          appContext: null,
+          pluginId: null,
+          result: null,
+          error: null,
+          durationMs: 10,
+        },
+      }),
+      notification(2, "item/mcpToolCall/progress", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "mcp-1",
+        message: "late progress",
+      }),
+    ]);
+
+    expect(state.turnsById["turn-1"]?.itemsById["mcp-1"]?.progress).toEqual([]);
+  });
+
+  it("syncs pending approvals on serverRequestResponded without overwriting failed approvals", () => {
+    let state = reduceCodexEvent(
+      createCodexThreadState(),
+      notification(1, "turn/started", {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "inProgress", startedAt: 10 },
+      }),
+    );
+    state = reduceCodexEvent(state, {
+      kind: "serverRequest",
+      requestId: "req-pending",
+      sequence: 2,
+      receivedAt: 12,
+      method: "item/commandExecution/requestApproval",
+      params: { threadId: "thread-1", turnId: "turn-1", itemId: "cmd-1" },
+      raw: {},
+    });
+
+    const responded = reduceCodexEvent(state, {
+      kind: "serverRequestResponded",
+      requestId: "req-pending",
+      resolvedAt: 25,
+    });
+    expect(responded.serverRequestsById["req-pending"]).toMatchObject({
+      status: "resolved",
+      resolvedAt: 25,
+    });
+    expect(responded.approvalsById["req-pending"]).toMatchObject({
+      status: "resolved",
+      resolvedAt: 25,
+    });
+
+    // Manually construct a state where serverRequest is pending but approval is already failed.
+    const existingApproval = state.approvalsById["req-pending"];
+    expect(existingApproval).toBeDefined();
+    if (!existingApproval) return;
+    const withFailedApproval = {
+      ...state,
+      approvalsById: {
+        ...state.approvalsById,
+        "req-pending": {
+          ...existingApproval,
+          status: "failed" as const,
+          resolvedAt: 20,
+        },
+      },
+    };
+    const afterRespond = reduceCodexEvent(withFailedApproval, {
+      kind: "serverRequestResponded",
+      requestId: "req-pending",
+      resolvedAt: 30,
+    });
+    expect(afterRespond.serverRequestsById["req-pending"]?.status).toBe(
+      "resolved",
+    );
+    expect(afterRespond.approvalsById["req-pending"]).toMatchObject({
+      status: "failed",
+      resolvedAt: 20,
+    });
+  });
+
+  it("deduplicates high-frequency events accurately and stays immutable on branched state", () => {
+    let state = createCodexThreadState();
+    const events: CodexAppServerEnvelope[] = [];
+    for (let i = 1; i <= 500; i += 1) {
+      events.push(
+        notification(i, "item/agentMessage/delta", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          itemId: "msg-1",
+          delta: "a",
+        }),
+      );
+    }
+    state = replayCodexEvents(events, state);
+    const branchBase = state;
+
+    // Duplicate replay must be a no-op.
+    const deduped = replayCodexEvents(events, state);
+    expect(deduped).toBe(state);
+    expect(state.seenEventKeys).toHaveLength(500);
+
+    // Advance one branch, then reuse branchBase to verify WeakMap cache does not leak across branches.
+    const nextEvent = notification(501, "item/agentMessage/delta", {
+      threadId: "thread-1",
+      turnId: "turn-1",
+      itemId: "msg-1",
+      delta: "b",
+    });
+    const branchA = reduceCodexEvent(branchBase, nextEvent);
+    const branchB = reduceCodexEvent(branchBase, nextEvent);
+    expect(branchA.seenEventKeys).toHaveLength(501);
+    expect(branchB.seenEventKeys).toHaveLength(501);
+    const itemA = branchA.turnsById["turn-1"]?.itemsById["msg-1"]?.item;
+    const itemB = branchB.turnsById["turn-1"]?.itemsById["msg-1"]?.item;
+    expect(itemA?.type === "agentMessage" ? itemA.text : "").toBe(
+      `${"a".repeat(500)}b`,
+    );
+    expect(itemB?.type === "agentMessage" ? itemB.text : "").toBe(
+      `${"a".repeat(500)}b`,
+    );
+  });
 });

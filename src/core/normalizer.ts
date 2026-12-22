@@ -1,361 +1,867 @@
+import {
+  asObject,
+  isBoolean,
+  isNumber,
+  isString,
+  isStringArray,
+  readString,
+} from "./json.js";
 import type {
+  CodexAsyncUserInputQuestion,
+  CodexCollabAgentStatus,
+  CodexCommandAction,
+  CodexFileUpdateChange,
+  CodexFunctionCallOutputBody,
+  CodexFunctionCallOutputContentItem,
+  CodexHookPromptFragment,
+  CodexImageDetail,
   CodexJsonObject,
   CodexJsonValue,
+  CodexMcpToolCallResult,
+  CodexMemoryCitation,
+  CodexMessagePhase,
   CodexRenderableThreadItem,
+  CodexTextElement,
   CodexThreadItem,
+  CodexThreadItemTimestamps,
+  CodexUserInput,
+  CodexWebSearchAction,
 } from "./protocol.js";
+
+const COMMAND_SOURCES = [
+  "agent",
+  "userShell",
+  "unifiedExecStartup",
+  "unifiedExecInteraction",
+] as const;
+
+const COMMAND_STATUSES = [
+  "inProgress",
+  "completed",
+  "failed",
+  "declined",
+] as const;
+
+const TOOL_STATUSES = ["inProgress", "completed", "failed"] as const;
+
+const COLLAB_TOOLS = [
+  "spawnAgent",
+  "sendInput",
+  "resumeAgent",
+  "wait",
+  "closeAgent",
+] as const;
+
+const COLLAB_AGENT_STATUSES: readonly CodexCollabAgentStatus[] = [
+  "pendingInit",
+  "running",
+  "interrupted",
+  "completed",
+  "errored",
+  "shutdown",
+  "notFound",
+];
+
+const SUB_AGENT_ACTIVITY_KINDS = [
+  "started",
+  "interacted",
+  "interrupted",
+  "completed",
+] as const;
 
 export function normalizeCodexThreadItem(
   value: CodexJsonValue | undefined,
 ): CodexRenderableThreadItem | null {
   const raw = asObject(value);
-  const originalType = stringValue(raw?.type);
-  const id = stringValue(raw?.id);
+  const originalType = readString(raw?.type);
+  const id = readString(raw?.id);
   if (!raw || !originalType || !id) return null;
-  if (!isValidKnownItem(raw, originalType)) {
+  const timestamps = parseTimestamps(raw);
+  if (!timestamps) {
     return { type: "unknown", id, originalType, raw };
   }
-  return raw as unknown as CodexThreadItem;
+  const parsed = parseKnownItem(raw, id, originalType, timestamps);
+  if (!parsed) {
+    return { type: "unknown", id, originalType, raw };
+  }
+  return parsed;
 }
 
-function isValidKnownItem(raw: CodexJsonObject, type: string) {
+function parseKnownItem(
+  raw: CodexJsonObject,
+  id: string,
+  type: string,
+  timestamps: CodexThreadItemTimestamps,
+): CodexThreadItem | null {
   switch (type) {
-    case "userMessage":
-      return (
-        isNullableString(raw.clientId) && isArrayOf(raw.content, isUserInput)
+    case "userMessage": {
+      const clientId = parseNullableString(raw.clientId);
+      const content = parseArray(raw.content, parseUserInput);
+      if (clientId === undefined || !content) return null;
+      return { ...timestamps, type: "userMessage", id, clientId, content };
+    }
+    case "hookPrompt": {
+      const fragments = parseArray(raw.fragments, parseHookPromptFragment);
+      if (!fragments) return null;
+      return { ...timestamps, type: "hookPrompt", id, fragments };
+    }
+    case "agentMessage": {
+      const text = readString(raw.text);
+      const phase = parseMessagePhase(raw.phase);
+      const memoryCitation = parseNullable(
+        raw.memoryCitation,
+        parseMemoryCitation,
       );
-    case "hookPrompt":
-      return isArrayOf(raw.fragments, isHookPromptFragment);
-    case "agentMessage":
-      return (
-        isString(raw.text) &&
-        (raw.phase === null ||
-          raw.phase === "commentary" ||
-          raw.phase === "final_answer") &&
-        (raw.memoryCitation === null || isMemoryCitation(raw.memoryCitation))
+      const questions = parseOptionalNullable(
+        raw.questions,
+        parseAsyncUserInputQuestions,
       );
-    case "plan":
-      return isString(raw.text);
-    case "reasoning":
-      return isStringArray(raw.summary) && isStringArray(raw.content);
-    case "commandExecution":
-      return (
-        isString(raw.command) &&
-        isString(raw.cwd) &&
-        isNullableString(raw.processId) &&
-        isOneOf(raw.source, [
-          "agent",
-          "userShell",
-          "unifiedExecStartup",
-          "unifiedExecInteraction",
-        ]) &&
-        isOneOf(raw.status, [
-          "inProgress",
-          "completed",
-          "failed",
-          "declined",
-        ]) &&
-        isArrayOf(raw.commandActions, isCommandAction) &&
-        isNullableString(raw.aggregatedOutput) &&
-        isNullableNumber(raw.exitCode) &&
-        isNullableNumber(raw.durationMs)
+      if (
+        text === null ||
+        phase === undefined ||
+        memoryCitation === undefined ||
+        questions === undefined
+      ) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "agentMessage",
+        id,
+        text,
+        phase,
+        memoryCitation,
+        ...(raw.questions !== undefined ? { questions } : {}),
+      };
+    }
+    case "functionCallOutput": {
+      const name = readString(raw.name);
+      const namespace = parseOptionalNullableString(raw.namespace);
+      const output = parseFunctionCallOutputBody(raw.output);
+      if (name === null || namespace === undefined || output === null) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "functionCallOutput",
+        id,
+        name,
+        ...(raw.namespace !== undefined ? { namespace } : {}),
+        output,
+      };
+    }
+    case "plan": {
+      const text = readString(raw.text);
+      if (text === null) return null;
+      return { ...timestamps, type: "plan", id, text };
+    }
+    case "reasoning": {
+      if (!isStringArray(raw.summary) || !isStringArray(raw.content)) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "reasoning",
+        id,
+        summary: raw.summary,
+        content: raw.content,
+      };
+    }
+    case "commandExecution": {
+      const command = readString(raw.command);
+      const cwd = readString(raw.cwd);
+      const processId = parseNullableString(raw.processId);
+      const source = parseOneOf(raw.source, COMMAND_SOURCES);
+      const status = parseOneOf(raw.status, COMMAND_STATUSES);
+      const commandActions = parseArray(raw.commandActions, parseCommandAction);
+      const aggregatedOutput = parseNullableString(raw.aggregatedOutput);
+      const exitCode = parseNullableNumber(raw.exitCode);
+      const durationMs = parseNullableNumber(raw.durationMs);
+      if (
+        command === null ||
+        cwd === null ||
+        processId === undefined ||
+        !source ||
+        !status ||
+        !commandActions ||
+        aggregatedOutput === undefined ||
+        exitCode === undefined ||
+        durationMs === undefined
+      ) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "commandExecution",
+        id,
+        command,
+        cwd,
+        processId,
+        source,
+        status,
+        commandActions,
+        aggregatedOutput,
+        exitCode,
+        durationMs,
+      };
+    }
+    case "fileChange": {
+      const changes = parseArray(raw.changes, parseFileUpdateChange);
+      const status = parseOneOf(raw.status, COMMAND_STATUSES);
+      if (!changes || !status) return null;
+      return { ...timestamps, type: "fileChange", id, changes, status };
+    }
+    case "mcpToolCall": {
+      const server = readString(raw.server);
+      const tool = readString(raw.tool);
+      const status = parseOneOf(raw.status, TOOL_STATUSES);
+      const appContext = parseNullable(raw.appContext, parseMcpAppContext);
+      const mcpAppResourceUri =
+        raw.mcpAppResourceUri === undefined
+          ? undefined
+          : readString(raw.mcpAppResourceUri);
+      const mcpAppUi = parseOptionalNullable(raw.mcpAppUi, asObject);
+      const pluginId = parseNullableString(raw.pluginId);
+      const readOnlyHint = parseOptionalNullableBoolean(raw.readOnlyHint);
+      const result = parseNullable(raw.result, parseMcpResult);
+      const error = parseNullable(raw.error, parseMessageError);
+      const durationMs = parseNullableNumber(raw.durationMs);
+      if (
+        server === null ||
+        tool === null ||
+        !status ||
+        raw.arguments === undefined ||
+        appContext === undefined ||
+        mcpAppResourceUri === null ||
+        mcpAppUi === undefined ||
+        pluginId === undefined ||
+        readOnlyHint === undefined ||
+        result === undefined ||
+        error === undefined ||
+        durationMs === undefined
+      ) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "mcpToolCall",
+        id,
+        server,
+        tool,
+        status,
+        arguments: raw.arguments,
+        appContext,
+        ...(mcpAppResourceUri !== undefined ? { mcpAppResourceUri } : {}),
+        ...(raw.mcpAppUi !== undefined ? { mcpAppUi } : {}),
+        pluginId,
+        ...(raw.readOnlyHint !== undefined ? { readOnlyHint } : {}),
+        result,
+        error,
+        durationMs,
+      };
+    }
+    case "dynamicToolCall": {
+      const namespace = parseNullableString(raw.namespace);
+      const tool = readString(raw.tool);
+      const status = parseOneOf(raw.status, TOOL_STATUSES);
+      const contentItems = parseNullable(raw.contentItems, (value) =>
+        parseArray(value, parseDynamicContentItem),
       );
-    case "fileChange":
-      return (
-        isArrayOf(raw.changes, isFileUpdateChange) &&
-        isOneOf(raw.status, ["inProgress", "completed", "failed", "declined"])
-      );
-    case "mcpToolCall":
-      return (
-        isString(raw.server) &&
-        isString(raw.tool) &&
-        isOneOf(raw.status, ["inProgress", "completed", "failed"]) &&
-        raw.arguments !== undefined &&
-        (raw.appContext === null || isMcpAppContext(raw.appContext)) &&
-        (raw.mcpAppResourceUri === undefined ||
-          isString(raw.mcpAppResourceUri)) &&
-        isNullableString(raw.pluginId) &&
-        (raw.result === null || isMcpResult(raw.result)) &&
-        (raw.error === null || isMessageError(raw.error)) &&
-        isNullableNumber(raw.durationMs)
-      );
-    case "dynamicToolCall":
-      return (
-        isNullableString(raw.namespace) &&
-        isString(raw.tool) &&
-        raw.arguments !== undefined &&
-        isOneOf(raw.status, ["inProgress", "completed", "failed"]) &&
-        (raw.contentItems === null ||
-          isArrayOf(raw.contentItems, isDynamicContentItem)) &&
-        isNullableBoolean(raw.success) &&
-        isNullableNumber(raw.durationMs)
-      );
-    case "collabAgentToolCall":
-      return (
-        isOneOf(raw.tool, [
-          "spawnAgent",
-          "sendInput",
-          "resumeAgent",
-          "wait",
-          "closeAgent",
-        ]) &&
-        isOneOf(raw.status, ["inProgress", "completed", "failed"]) &&
-        isString(raw.senderThreadId) &&
-        isStringArray(raw.receiverThreadIds) &&
-        isNullableString(raw.prompt) &&
-        isNullableString(raw.model) &&
-        isNullableString(raw.reasoningEffort) &&
-        isAgentStates(raw.agentsStates)
-      );
-    case "subAgentActivity":
-      return (
-        isOneOf(raw.kind, ["started", "interacted", "interrupted"]) &&
-        isString(raw.agentThreadId) &&
-        isString(raw.agentPath)
-      );
-    case "webSearch":
-      return (
-        isString(raw.query) &&
-        (raw.action === null || isWebSearchAction(raw.action))
-      );
-    case "imageView":
-      return isString(raw.path);
-    case "sleep":
-      return isNumber(raw.durationMs);
-    case "imageGeneration":
-      return (
-        isString(raw.status) &&
-        isNullableString(raw.revisedPrompt) &&
-        isString(raw.result) &&
-        (raw.savedPath === undefined || isString(raw.savedPath))
-      );
-    case "enteredReviewMode":
-    case "exitedReviewMode":
-      return isString(raw.review);
+      const success = parseNullableBoolean(raw.success);
+      const durationMs = parseNullableNumber(raw.durationMs);
+      if (
+        namespace === undefined ||
+        tool === null ||
+        raw.arguments === undefined ||
+        !status ||
+        contentItems === undefined ||
+        success === undefined ||
+        durationMs === undefined
+      ) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "dynamicToolCall",
+        id,
+        namespace,
+        tool,
+        arguments: raw.arguments,
+        status,
+        contentItems,
+        success,
+        durationMs,
+      };
+    }
+    case "collabAgentToolCall": {
+      const tool = parseOneOf(raw.tool, COLLAB_TOOLS);
+      const status = parseOneOf(raw.status, TOOL_STATUSES);
+      const senderThreadId = readString(raw.senderThreadId);
+      const prompt = parseNullableString(raw.prompt);
+      const model = parseNullableString(raw.model);
+      const reasoningEffort = parseNullableString(raw.reasoningEffort);
+      const agentsStates = parseAgentStates(raw.agentsStates);
+      if (
+        !tool ||
+        !status ||
+        senderThreadId === null ||
+        !isStringArray(raw.receiverThreadIds) ||
+        prompt === undefined ||
+        model === undefined ||
+        reasoningEffort === undefined ||
+        !agentsStates
+      ) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "collabAgentToolCall",
+        id,
+        tool,
+        status,
+        senderThreadId,
+        receiverThreadIds: raw.receiverThreadIds,
+        prompt,
+        model,
+        reasoningEffort,
+        agentsStates,
+      };
+    }
+    case "subAgentActivity": {
+      const kind = parseOneOf(raw.kind, SUB_AGENT_ACTIVITY_KINDS);
+      const agentThreadId = readString(raw.agentThreadId);
+      const agentPath = readString(raw.agentPath);
+      const model = parseOptionalNullableString(raw.model);
+      const reasoningEffort = parseOptionalNullableString(raw.reasoningEffort);
+      if (
+        !kind ||
+        agentThreadId === null ||
+        agentPath === null ||
+        model === undefined ||
+        reasoningEffort === undefined
+      ) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "subAgentActivity",
+        id,
+        kind,
+        agentThreadId,
+        agentPath,
+        ...(raw.model !== undefined ? { model } : {}),
+        ...(raw.reasoningEffort !== undefined ? { reasoningEffort } : {}),
+      };
+    }
+    case "webSearch": {
+      const query = readString(raw.query);
+      const action = parseNullable(raw.action, parseWebSearchAction);
+      if (query === null || action === undefined) return null;
+      return { ...timestamps, type: "webSearch", id, query, action };
+    }
+    case "imageView": {
+      const path = readString(raw.path);
+      if (path === null) return null;
+      return { ...timestamps, type: "imageView", id, path };
+    }
+    case "sleep": {
+      if (!isNumber(raw.durationMs)) return null;
+      return { ...timestamps, type: "sleep", id, durationMs: raw.durationMs };
+    }
+    case "imageGeneration": {
+      const status = readString(raw.status);
+      const revisedPrompt = parseNullableString(raw.revisedPrompt);
+      const result = readString(raw.result);
+      const savedPath =
+        raw.savedPath === undefined ? undefined : readString(raw.savedPath);
+      if (
+        status === null ||
+        revisedPrompt === undefined ||
+        result === null ||
+        savedPath === null
+      ) {
+        return null;
+      }
+      return {
+        ...timestamps,
+        type: "imageGeneration",
+        id,
+        status,
+        revisedPrompt,
+        result,
+        ...(savedPath !== undefined ? { savedPath } : {}),
+      };
+    }
+    case "enteredReviewMode": {
+      const review = readString(raw.review);
+      if (review === null) return null;
+      return { ...timestamps, type: "enteredReviewMode", id, review };
+    }
+    case "exitedReviewMode": {
+      const review = readString(raw.review);
+      if (review === null) return null;
+      return { ...timestamps, type: "exitedReviewMode", id, review };
+    }
     case "contextCompaction":
-      return true;
+      return { ...timestamps, type: "contextCompaction", id };
     default:
-      return false;
+      return null;
   }
 }
 
-function isUserInput(value: CodexJsonValue) {
+function parseTimestamps(
+  raw: CodexJsonObject,
+): CodexThreadItemTimestamps | null {
+  const startedAtMs = parseOptionalNullableNumber(raw.startedAtMs);
+  const completedAtMs = parseOptionalNullableNumber(raw.completedAtMs);
+  if (startedAtMs === undefined || completedAtMs === undefined) return null;
+  return {
+    ...(raw.startedAtMs !== undefined ? { startedAtMs } : {}),
+    ...(raw.completedAtMs !== undefined ? { completedAtMs } : {}),
+  };
+}
+
+function parseMessagePhase(
+  value: CodexJsonValue | undefined,
+): CodexMessagePhase | null | undefined {
+  if (value === null) return null;
+  if (value === "commentary" || value === "final_answer") return value;
+  return undefined;
+}
+
+function parseAsyncUserInputQuestions(
+  value: CodexJsonValue,
+): CodexAsyncUserInputQuestion[] | null {
+  return parseArray(value, (entry) => {
+    const question = asObject(entry);
+    const title = readString(question?.title);
+    if (!question || title === null) return null;
+    if (question.options === null) return { title, options: null };
+    if (isStringArray(question.options)) {
+      return { title, options: question.options };
+    }
+    return null;
+  });
+}
+
+function parseFunctionCallOutputBody(
+  value: CodexJsonValue | undefined,
+): CodexFunctionCallOutputBody | null {
+  if (isString(value)) return value;
+  return parseArray(value, parseFunctionCallOutputContentItem);
+}
+
+function parseFunctionCallOutputContentItem(
+  value: CodexJsonValue,
+): CodexFunctionCallOutputContentItem | null {
+  const item = asObject(value);
+  if (!item) return null;
+  switch (item.type) {
+    case "input_text": {
+      const text = readString(item.text);
+      return text !== null ? { type: "input_text", text } : null;
+    }
+    case "input_image": {
+      const detail = parseOptionalImageDetail(item.detail);
+      if (detail === null) return null;
+      const imageUrl = readString(item.image_url);
+      if (imageUrl !== null) {
+        return {
+          type: "input_image",
+          ...(detail !== undefined ? { detail } : {}),
+          image_url: imageUrl,
+        };
+      }
+      const fileId = readString(item.file_id);
+      if (fileId !== null) {
+        return {
+          type: "input_image",
+          ...(detail !== undefined ? { detail } : {}),
+          file_id: fileId,
+        };
+      }
+      return null;
+    }
+    case "input_audio": {
+      const audioUrl = readString(item.audio_url);
+      if (audioUrl !== null) {
+        return { type: "input_audio", audio_url: audioUrl };
+      }
+      const fileId = readString(item.file_id);
+      if (fileId !== null) {
+        return { type: "input_audio", file_id: fileId };
+      }
+      return null;
+    }
+    case "encrypted_content": {
+      const encryptedContent = readString(item.encrypted_content);
+      return encryptedContent !== null
+        ? { type: "encrypted_content", encrypted_content: encryptedContent }
+        : null;
+    }
+    default:
+      return null;
+  }
+}
+
+function parseUserInput(value: CodexJsonValue): CodexUserInput | null {
   const input = asObject(value);
-  if (!input) return false;
+  if (!input) return null;
   switch (input.type) {
-    case "text":
-      return (
-        isString(input.text) && isArrayOf(input.text_elements, isTextElement)
-      );
-    case "image":
-      return isString(input.url) && isOptionalImageDetail(input.detail);
-    case "localImage":
-      return isString(input.path) && isOptionalImageDetail(input.detail);
+    case "text": {
+      const text = readString(input.text);
+      const textElements = parseArray(input.text_elements, parseTextElement);
+      if (text === null || !textElements) return null;
+      return { type: "text", text, text_elements: textElements };
+    }
+    case "image": {
+      const url = readString(input.url);
+      const detail = parseOptionalImageDetail(input.detail);
+      if (url === null || detail === null) return null;
+      return {
+        type: "image",
+        url,
+        ...(detail !== undefined ? { detail } : {}),
+      };
+    }
+    case "localImage": {
+      const path = readString(input.path);
+      const detail = parseOptionalImageDetail(input.detail);
+      if (path === null || detail === null) return null;
+      return {
+        type: "localImage",
+        path,
+        ...(detail !== undefined ? { detail } : {}),
+      };
+    }
     case "skill":
-    case "mention":
-      return isString(input.name) && isString(input.path);
+    case "mention": {
+      const name = readString(input.name);
+      const path = readString(input.path);
+      if (name === null || path === null) return null;
+      return { type: input.type, name, path };
+    }
     default:
-      return false;
+      return null;
   }
 }
 
-function isTextElement(value: CodexJsonValue) {
+function parseTextElement(value: CodexJsonValue): CodexTextElement | null {
   const element = asObject(value);
   const range = asObject(element?.byteRange);
-  return Boolean(
-    element &&
-      range &&
-      isNumber(range.start) &&
-      isNumber(range.end) &&
-      isNullableString(element.placeholder),
-  );
+  const placeholder = parseNullableString(element?.placeholder);
+  if (
+    !element ||
+    !range ||
+    !isNumber(range.start) ||
+    !isNumber(range.end) ||
+    placeholder === undefined
+  ) {
+    return null;
+  }
+  return {
+    byteRange: { start: range.start, end: range.end },
+    placeholder,
+  };
 }
 
-function isHookPromptFragment(value: CodexJsonValue) {
+function parseHookPromptFragment(
+  value: CodexJsonValue,
+): CodexHookPromptFragment | null {
   const fragment = asObject(value);
-  return Boolean(
-    fragment && isString(fragment.text) && isString(fragment.hookRunId),
-  );
+  const text = readString(fragment?.text);
+  const hookRunId = readString(fragment?.hookRunId);
+  if (!fragment || text === null || hookRunId === null) return null;
+  return { text, hookRunId };
 }
 
-function isMemoryCitation(value: CodexJsonValue | undefined) {
+function parseMemoryCitation(
+  value: CodexJsonValue,
+): CodexMemoryCitation | null {
   const citation = asObject(value);
-  return Boolean(
-    citation &&
-      isStringArray(citation.threadIds) &&
-      isArrayOf(citation.entries, (entry) => {
-        const object = asObject(entry);
-        return Boolean(
-          object &&
-            isString(object.path) &&
-            isNumber(object.lineStart) &&
-            isNumber(object.lineEnd) &&
-            isString(object.note),
-        );
-      }),
-  );
+  if (!citation || !isStringArray(citation.threadIds)) return null;
+  const entries = parseArray(citation.entries, (entry) => {
+    const object = asObject(entry);
+    const path = readString(object?.path);
+    const note = readString(object?.note);
+    if (
+      !object ||
+      path === null ||
+      !isNumber(object.lineStart) ||
+      !isNumber(object.lineEnd) ||
+      note === null
+    ) {
+      return null;
+    }
+    return {
+      path,
+      lineStart: object.lineStart,
+      lineEnd: object.lineEnd,
+      note,
+    };
+  });
+  return entries ? { entries, threadIds: citation.threadIds } : null;
 }
 
-function isCommandAction(value: CodexJsonValue) {
+function parseCommandAction(value: CodexJsonValue): CodexCommandAction | null {
   const action = asObject(value);
-  if (!action || !isString(action.command)) return false;
+  const command = readString(action?.command);
+  if (!action || command === null) return null;
   switch (action.type) {
-    case "read":
-      return isString(action.name) && isString(action.path);
-    case "listFiles":
-      return isNullableString(action.path);
-    case "search":
-      return isNullableString(action.query) && isNullableString(action.path);
+    case "read": {
+      const name = readString(action.name);
+      const path = readString(action.path);
+      return name !== null && path !== null
+        ? { type: "read", command, name, path }
+        : null;
+    }
+    case "listFiles": {
+      const path = parseNullableString(action.path);
+      return path !== undefined ? { type: "listFiles", command, path } : null;
+    }
+    case "search": {
+      const query = parseNullableString(action.query);
+      const path = parseNullableString(action.path);
+      return query !== undefined && path !== undefined
+        ? { type: "search", command, query, path }
+        : null;
+    }
     case "unknown":
-      return true;
+      return { type: "unknown", command };
     default:
-      return false;
+      return null;
   }
 }
 
-function isFileUpdateChange(value: CodexJsonValue) {
+function parseFileUpdateChange(
+  value: CodexJsonValue,
+): CodexFileUpdateChange | null {
   const change = asObject(value);
   const kind = asObject(change?.kind);
-  if (!change || !kind || !isString(change.path) || !isString(change.diff))
-    return false;
-  return (
-    kind.type === "add" ||
-    kind.type === "delete" ||
-    (kind.type === "update" && isNullableString(kind.move_path))
-  );
+  const path = readString(change?.path);
+  const diff = readString(change?.diff);
+  if (!change || !kind || path === null || diff === null) return null;
+  if (kind.type === "add" || kind.type === "delete") {
+    return { path, kind: { type: kind.type }, diff };
+  }
+  if (kind.type === "update") {
+    const movePath = parseNullableString(kind.move_path);
+    if (movePath === undefined) return null;
+    return { path, kind: { type: "update", move_path: movePath }, diff };
+  }
+  return null;
 }
 
-function isMcpAppContext(value: CodexJsonValue | undefined) {
+function parseMcpAppContext(value: CodexJsonValue) {
   const context = asObject(value);
-  return Boolean(
-    context &&
-      isString(context.connectorId) &&
-      isNullableString(context.linkId) &&
-      isNullableString(context.resourceUri),
-  );
+  const connectorId = readString(context?.connectorId);
+  const linkId = parseNullableString(context?.linkId);
+  const resourceUri = parseNullableString(context?.resourceUri);
+  if (
+    !context ||
+    connectorId === null ||
+    linkId === undefined ||
+    resourceUri === undefined
+  ) {
+    return null;
+  }
+  return { connectorId, linkId, resourceUri };
 }
 
-function isMcpResult(value: CodexJsonValue | undefined) {
+function parseMcpResult(value: CodexJsonValue): CodexMcpToolCallResult | null {
   const result = asObject(value);
-  return Boolean(
-    result &&
-      Array.isArray(result.content) &&
-      result.structuredContent !== undefined &&
-      result._meta !== undefined,
-  );
+  if (
+    !result ||
+    !Array.isArray(result.content) ||
+    result.structuredContent === undefined ||
+    result._meta === undefined
+  ) {
+    return null;
+  }
+  return {
+    content: result.content,
+    structuredContent: result.structuredContent,
+    _meta: result._meta,
+  };
 }
 
-function isMessageError(value: CodexJsonValue | undefined) {
+function parseMessageError(value: CodexJsonValue) {
   const error = asObject(value);
-  return Boolean(error && isString(error.message));
+  const message = readString(error?.message);
+  return error && message !== null ? { message } : null;
 }
 
-function isDynamicContentItem(value: CodexJsonValue) {
+function parseDynamicContentItem(
+  value: CodexJsonValue,
+):
+  | { type: "inputText"; text: string }
+  | { type: "inputImage"; imageUrl: string }
+  | null {
   const content = asObject(value);
-  return Boolean(
-    content &&
-      ((content.type === "inputText" && isString(content.text)) ||
-        (content.type === "inputImage" && isString(content.imageUrl))),
-  );
+  if (!content) return null;
+  if (content.type === "inputText" && isString(content.text)) {
+    return { type: "inputText", text: content.text };
+  }
+  if (content.type === "inputImage" && isString(content.imageUrl)) {
+    return { type: "inputImage", imageUrl: content.imageUrl };
+  }
+  return null;
 }
 
-function isAgentStates(value: CodexJsonValue | undefined) {
+function parseAgentStates(value: CodexJsonValue | undefined) {
   const states = asObject(value);
-  return Boolean(
-    states &&
-      Object.values(states).every((entry) => {
-        const state = asObject(entry);
-        return Boolean(
-          state &&
-            isOneOf(state.status, [
-              "pendingInit",
-              "running",
-              "interrupted",
-              "completed",
-              "errored",
-              "shutdown",
-              "notFound",
-            ]) &&
-            isNullableString(state.message),
-        );
-      }),
-  );
+  if (!states) return null;
+  const result: {
+    [key: string]:
+      | { status: CodexCollabAgentStatus; message: string | null }
+      | undefined;
+  } = {};
+  for (const [key, entry] of Object.entries(states)) {
+    if (entry === undefined) {
+      result[key] = undefined;
+      continue;
+    }
+    const state = asObject(entry);
+    const status = parseOneOf(state?.status, COLLAB_AGENT_STATUSES);
+    const message = parseNullableString(state?.message);
+    if (!state || !status || message === undefined) return null;
+    result[key] = { status, message };
+  }
+  return result;
 }
 
-function isWebSearchAction(value: CodexJsonValue | undefined) {
+function parseWebSearchAction(
+  value: CodexJsonValue,
+): CodexWebSearchAction | null {
   const action = asObject(value);
-  if (!action) return false;
+  if (!action) return null;
   switch (action.type) {
-    case "search":
-      return (
-        isNullableString(action.query) &&
-        (action.queries === null || isStringArray(action.queries))
-      );
-    case "openPage":
-      return isNullableString(action.url);
-    case "findInPage":
-      return isNullableString(action.url) && isNullableString(action.pattern);
+    case "search": {
+      const query = parseNullableString(action.query);
+      const queries =
+        action.queries === null
+          ? null
+          : isStringArray(action.queries)
+            ? action.queries
+            : undefined;
+      return query !== undefined && queries !== undefined
+        ? { type: "search", query, queries }
+        : null;
+    }
+    case "openPage": {
+      const url = parseNullableString(action.url);
+      return url !== undefined ? { type: "openPage", url } : null;
+    }
+    case "findInPage": {
+      const url = parseNullableString(action.url);
+      const pattern = parseNullableString(action.pattern);
+      return url !== undefined && pattern !== undefined
+        ? { type: "findInPage", url, pattern }
+        : null;
+    }
     case "other":
-      return true;
+      return { type: "other" };
     default:
-      return false;
+      return null;
   }
 }
 
-function isOptionalImageDetail(value: CodexJsonValue | undefined) {
-  return (
-    value === undefined ||
+function parseOptionalImageDetail(
+  value: CodexJsonValue | undefined,
+): CodexImageDetail | undefined | null {
+  if (value === undefined) return undefined;
+  if (
     value === "auto" ||
     value === "low" ||
     value === "high" ||
     value === "original"
-  );
+  ) {
+    return value;
+  }
+  return null;
 }
 
-function isArrayOf(
+function parseArray<T>(
   value: CodexJsonValue | undefined,
-  predicate: (entry: CodexJsonValue) => boolean,
-) {
-  return Array.isArray(value) && value.every(predicate);
+  parser: (entry: CodexJsonValue) => T | null,
+): T[] | null {
+  if (!Array.isArray(value)) return null;
+  const result: T[] = [];
+  for (const entry of value) {
+    const parsed = parser(entry);
+    if (parsed === null) return null;
+    result.push(parsed);
+  }
+  return result;
 }
 
-function isStringArray(value: CodexJsonValue | undefined) {
-  return Array.isArray(value) && value.every(isString);
-}
-
-function isOneOf(
+function parseNullable<T>(
   value: CodexJsonValue | undefined,
-  options: readonly string[],
-) {
-  return typeof value === "string" && options.includes(value);
+  parser: (entry: CodexJsonValue) => T | null,
+): T | null | undefined {
+  if (value === null) return null;
+  if (value === undefined) return undefined;
+  const parsed = parser(value);
+  return parsed === null ? undefined : parsed;
 }
 
-function isNullableString(value: CodexJsonValue | undefined) {
-  return value === null || isString(value);
+function parseOptionalNullable<T>(
+  value: CodexJsonValue | undefined,
+  parser: (entry: CodexJsonValue) => T | null,
+): T | null | undefined {
+  if (value === undefined || value === null) return null;
+  const parsed = parser(value);
+  return parsed === null ? undefined : parsed;
 }
 
-function isNullableNumber(value: CodexJsonValue | undefined) {
-  return value === null || isNumber(value);
-}
-
-function isNullableBoolean(value: CodexJsonValue | undefined) {
-  return value === null || typeof value === "boolean";
-}
-
-function isString(value: CodexJsonValue | undefined): value is string {
-  return typeof value === "string";
-}
-
-function isNumber(value: CodexJsonValue | undefined): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-function asObject(value: CodexJsonValue | undefined): CodexJsonObject | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value
+function parseOneOf<const T extends string>(
+  value: CodexJsonValue | undefined,
+  options: readonly T[],
+): T | null {
+  return typeof value === "string" &&
+    (options as readonly string[]).includes(value)
+    ? (value as T)
     : null;
 }
 
-function stringValue(value: CodexJsonValue | undefined) {
-  return typeof value === "string" ? value : null;
+function parseNullableString(
+  value: CodexJsonValue | undefined,
+): string | null | undefined {
+  if (value === null) return null;
+  return isString(value) ? value : undefined;
+}
+
+function parseOptionalNullableString(
+  value: CodexJsonValue | undefined,
+): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  return isString(value) ? value : undefined;
+}
+
+function parseNullableNumber(
+  value: CodexJsonValue | undefined,
+): number | null | undefined {
+  if (value === null) return null;
+  return isNumber(value) ? value : undefined;
+}
+
+function parseOptionalNullableNumber(
+  value: CodexJsonValue | undefined,
+): number | null | undefined {
+  if (value === undefined || value === null) return null;
+  return isNumber(value) ? value : undefined;
+}
+
+function parseNullableBoolean(
+  value: CodexJsonValue | undefined,
+): boolean | null | undefined {
+  if (value === null) return null;
+  return isBoolean(value) ? value : undefined;
+}
+
+function parseOptionalNullableBoolean(
+  value: CodexJsonValue | undefined,
+): boolean | null | undefined {
+  if (value === undefined || value === null) return null;
+  return isBoolean(value) ? value : undefined;
 }

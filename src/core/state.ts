@@ -2,13 +2,14 @@ import type {
   CodexApprovalDecision,
   CodexAppServerEnvelope,
 } from "./events.js";
-import type {
-  CodexJsonObject,
-  CodexRenderableThreadItem,
-  CodexThreadTokenUsage,
-  CodexTurnError,
-  CodexTurnPlan,
-  CodexTurnStatus,
+import {
+  CODEX_APP_SERVER_SCHEMA_VERSION,
+  type CodexJsonObject,
+  type CodexRenderableThreadItem,
+  type CodexThreadTokenUsage,
+  type CodexTurnError,
+  type CodexTurnPlan,
+  type CodexTurnStatus,
 } from "./protocol.js";
 
 export type CodexItemState = {
@@ -66,7 +67,7 @@ export type CodexTurnState = {
 };
 
 export type CodexThreadState = {
-  schemaVersion: "0.142.0";
+  schemaVersion: typeof CODEX_APP_SERVER_SCHEMA_VERSION;
   threadId: string | null;
   turnOrder: string[];
   turnsById: Record<string, CodexTurnState>;
@@ -90,7 +91,7 @@ export function createCodexThreadState(
   threadId: string | null = null,
 ): CodexThreadState {
   return {
-    schemaVersion: "0.142.0",
+    schemaVersion: CODEX_APP_SERVER_SCHEMA_VERSION,
     threadId,
     turnOrder: [],
     turnsById: {},

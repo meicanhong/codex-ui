@@ -1,3 +1,5 @@
+export const CODEX_APP_SERVER_SCHEMA_VERSION = "0.179.0" as const;
+
 export type CodexJsonPrimitive = string | number | boolean | null;
 
 export type CodexJsonValue =
@@ -35,20 +37,74 @@ export type CodexMemoryCitation = {
   threadIds: string[];
 };
 
+export type CodexAsyncUserInputQuestion = {
+  title: string;
+  options: string[] | null;
+};
+
+export type CodexUserInputQuestionOption = {
+  label: string;
+  description: string;
+};
+
+export type CodexModelOption = {
+  id: string;
+  model: string;
+  displayName: string;
+  description: string;
+  hidden?: boolean;
+  isDefault?: boolean;
+  defaultReasoningEffort?: string | null;
+  supportedReasoningEfforts?: Array<{
+    reasoningEffort: string;
+    description: string;
+  }>;
+  inputModalities?: string[];
+  raw?: CodexJsonObject;
+};
+
+export type CodexSkillOption = {
+  name: string;
+  description: string;
+  path: string;
+  scope?: string;
+  enabled?: boolean;
+  shortDescription?: string;
+  pluginId?: string | null;
+  raw?: CodexJsonObject;
+};
+
+export type CodexImageDetail = "auto" | "low" | "high" | "original";
+
 export type CodexUserInput =
   | { type: "text"; text: string; text_elements: CodexTextElement[] }
   | {
       type: "image";
-      detail?: "auto" | "low" | "high" | "original";
+      detail?: CodexImageDetail;
       url: string;
     }
   | {
       type: "localImage";
-      detail?: "auto" | "low" | "high" | "original";
+      detail?: CodexImageDetail;
       path: string;
     }
   | { type: "skill"; name: string; path: string }
   | { type: "mention"; name: string; path: string };
+
+export type CodexFunctionCallOutputContentItem =
+  | { type: "input_text"; text: string }
+  | ({
+      type: "input_image";
+      detail?: CodexImageDetail;
+    } & ({ image_url: string } | { file_id: string }))
+  | ({
+      type: "input_audio";
+    } & ({ audio_url: string } | { file_id: string }))
+  | { type: "encrypted_content"; encrypted_content: string };
+
+export type CodexFunctionCallOutputBody =
+  | string
+  | CodexFunctionCallOutputContentItem[];
 
 export type CodexCommandAction =
   | { type: "read"; command: string; name: string; path: string }
@@ -110,120 +166,144 @@ export type CodexErrorInfo =
   | { activeTurnNotSteerable: { turnKind: "review" | "compact" } }
   | "other";
 
-export type CodexThreadItem =
-  | {
-      type: "userMessage";
-      id: string;
-      clientId: string | null;
-      content: CodexUserInput[];
-    }
-  | { type: "hookPrompt"; id: string; fragments: CodexHookPromptFragment[] }
-  | {
-      type: "agentMessage";
-      id: string;
-      text: string;
-      phase: CodexMessagePhase | null;
-      memoryCitation: CodexMemoryCitation | null;
-    }
-  | { type: "plan"; id: string; text: string }
-  | { type: "reasoning"; id: string; summary: string[]; content: string[] }
-  | {
-      type: "commandExecution";
-      id: string;
-      command: string;
-      cwd: string;
-      processId: string | null;
-      source:
-        | "agent"
-        | "userShell"
-        | "unifiedExecStartup"
-        | "unifiedExecInteraction";
-      status: "inProgress" | "completed" | "failed" | "declined";
-      commandActions: CodexCommandAction[];
-      aggregatedOutput: string | null;
-      exitCode: number | null;
-      durationMs: number | null;
-    }
-  | {
-      type: "fileChange";
-      id: string;
-      changes: CodexFileUpdateChange[];
-      status: "inProgress" | "completed" | "failed" | "declined";
-    }
-  | {
-      type: "mcpToolCall";
-      id: string;
-      server: string;
-      tool: string;
-      status: "inProgress" | "completed" | "failed";
-      arguments: CodexJsonValue;
-      appContext: {
-        connectorId: string;
-        linkId: string | null;
-        resourceUri: string | null;
-      } | null;
-      mcpAppResourceUri?: string;
-      pluginId: string | null;
-      result: CodexMcpToolCallResult | null;
-      error: { message: string } | null;
-      durationMs: number | null;
-    }
-  | {
-      type: "dynamicToolCall";
-      id: string;
-      namespace: string | null;
-      tool: string;
-      arguments: CodexJsonValue;
-      status: "inProgress" | "completed" | "failed";
-      contentItems: Array<
-        | { type: "inputText"; text: string }
-        | { type: "inputImage"; imageUrl: string }
-      > | null;
-      success: boolean | null;
-      durationMs: number | null;
-    }
-  | {
-      type: "collabAgentToolCall";
-      id: string;
-      tool: "spawnAgent" | "sendInput" | "resumeAgent" | "wait" | "closeAgent";
-      status: "inProgress" | "completed" | "failed";
-      senderThreadId: string;
-      receiverThreadIds: string[];
-      prompt: string | null;
-      model: string | null;
-      reasoningEffort: string | null;
-      agentsStates: {
-        [key: string]:
-          | { status: CodexCollabAgentStatus; message: string | null }
-          | undefined;
-      };
-    }
-  | {
-      type: "subAgentActivity";
-      id: string;
-      kind: "started" | "interacted" | "interrupted";
-      agentThreadId: string;
-      agentPath: string;
-    }
-  | {
-      type: "webSearch";
-      id: string;
-      query: string;
-      action: CodexWebSearchAction | null;
-    }
-  | { type: "imageView"; id: string; path: string }
-  | { type: "sleep"; id: string; durationMs: number }
-  | {
-      type: "imageGeneration";
-      id: string;
-      status: string;
-      revisedPrompt: string | null;
-      result: string;
-      savedPath?: string;
-    }
-  | { type: "enteredReviewMode"; id: string; review: string }
-  | { type: "exitedReviewMode"; id: string; review: string }
-  | { type: "contextCompaction"; id: string };
+export type CodexThreadItemTimestamps = {
+  startedAtMs?: number | null;
+  completedAtMs?: number | null;
+};
+
+export type CodexThreadItem = CodexThreadItemTimestamps &
+  (
+    | {
+        type: "userMessage";
+        id: string;
+        clientId: string | null;
+        content: CodexUserInput[];
+      }
+    | { type: "hookPrompt"; id: string; fragments: CodexHookPromptFragment[] }
+    | {
+        type: "agentMessage";
+        id: string;
+        text: string;
+        phase: CodexMessagePhase | null;
+        memoryCitation: CodexMemoryCitation | null;
+        questions?: CodexAsyncUserInputQuestion[] | null;
+      }
+    | {
+        type: "functionCallOutput";
+        id: string;
+        name: string;
+        namespace?: string | null;
+        output: CodexFunctionCallOutputBody;
+      }
+    | { type: "plan"; id: string; text: string }
+    | { type: "reasoning"; id: string; summary: string[]; content: string[] }
+    | {
+        type: "commandExecution";
+        id: string;
+        command: string;
+        cwd: string;
+        processId: string | null;
+        source:
+          | "agent"
+          | "userShell"
+          | "unifiedExecStartup"
+          | "unifiedExecInteraction";
+        status: "inProgress" | "completed" | "failed" | "declined";
+        commandActions: CodexCommandAction[];
+        aggregatedOutput: string | null;
+        exitCode: number | null;
+        durationMs: number | null;
+      }
+    | {
+        type: "fileChange";
+        id: string;
+        changes: CodexFileUpdateChange[];
+        status: "inProgress" | "completed" | "failed" | "declined";
+      }
+    | {
+        type: "mcpToolCall";
+        id: string;
+        server: string;
+        tool: string;
+        status: "inProgress" | "completed" | "failed";
+        arguments: CodexJsonValue;
+        appContext: {
+          connectorId: string;
+          linkId: string | null;
+          resourceUri: string | null;
+        } | null;
+        mcpAppResourceUri?: string;
+        mcpAppUi?: CodexJsonObject | null;
+        pluginId: string | null;
+        readOnlyHint?: boolean | null;
+        result: CodexMcpToolCallResult | null;
+        error: { message: string } | null;
+        durationMs: number | null;
+      }
+    | {
+        type: "dynamicToolCall";
+        id: string;
+        namespace: string | null;
+        tool: string;
+        arguments: CodexJsonValue;
+        status: "inProgress" | "completed" | "failed";
+        contentItems: Array<
+          | { type: "inputText"; text: string }
+          | { type: "inputImage"; imageUrl: string }
+        > | null;
+        success: boolean | null;
+        durationMs: number | null;
+      }
+    | {
+        type: "collabAgentToolCall";
+        id: string;
+        tool:
+          | "spawnAgent"
+          | "sendInput"
+          | "resumeAgent"
+          | "wait"
+          | "closeAgent";
+        status: "inProgress" | "completed" | "failed";
+        senderThreadId: string;
+        receiverThreadIds: string[];
+        prompt: string | null;
+        model: string | null;
+        reasoningEffort: string | null;
+        agentsStates: {
+          [key: string]:
+            | { status: CodexCollabAgentStatus; message: string | null }
+            | undefined;
+        };
+      }
+    | {
+        type: "subAgentActivity";
+        id: string;
+        kind: "started" | "interacted" | "interrupted" | "completed";
+        agentThreadId: string;
+        agentPath: string;
+        model?: string | null;
+        reasoningEffort?: string | null;
+      }
+    | {
+        type: "webSearch";
+        id: string;
+        query: string;
+        action: CodexWebSearchAction | null;
+      }
+    | { type: "imageView"; id: string; path: string }
+    | { type: "sleep"; id: string; durationMs: number }
+    | {
+        type: "imageGeneration";
+        id: string;
+        status: string;
+        revisedPrompt: string | null;
+        result: string;
+        savedPath?: string;
+      }
+    | { type: "enteredReviewMode"; id: string; review: string }
+    | { type: "exitedReviewMode"; id: string; review: string }
+    | { type: "contextCompaction"; id: string }
+  );
 
 export type CodexUnknownThreadItem = {
   type: "unknown";

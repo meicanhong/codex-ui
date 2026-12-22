@@ -1,12 +1,24 @@
 import type { CodexJsonObject } from "../core/index.js";
+import {
+  asObject,
+  readObjectBoolean,
+  readObjectField,
+  readObjectNumber,
+  readObjectString,
+} from "../core/json.js";
+import {
+  jsonHeaders,
+  normalizeTimeout,
+  type RequestHeaders,
+  resolveHeaders,
+  runRequestWithTimeout,
+} from "./http-client.js";
 import type {
   CodexSession,
   CodexSessionPage,
   CodexSessionTransport,
 } from "./session-types.js";
 import { CodexTransportError } from "./types.js";
-
-type RequestHeaders = HeadersInit | (() => HeadersInit | Promise<HeadersInit>);
 
 export type CodexFetchSessionTransportOptions = {
   sessionsUrl: string;
@@ -27,7 +39,12 @@ export function createFetchCodexSessionTransport(
       "This environment does not provide fetch",
     );
   }
-  const timeoutMs = normalizeTimeout(options.requestTimeoutMs);
+  const timeoutMs = normalizeTimeout(
+    options.requestTimeoutMs,
+    DEFAULT_REQUEST_TIMEOUT_MS,
+    "requestTimeoutMs",
+    (message) => new TypeError(message),
+  );
 
   return {
     async listSessions(listRequest = {}) {
@@ -41,7 +58,7 @@ export function createFetchCodexSessionTransport(
       const value = await requestJson(
         request,
         relativeUrl(options.sessionsUrl, url),
-        { headers: await resolveHeaders(options.headers) },
+        { headers: (await resolveHeaders(options.headers)) ?? {} },
         timeoutMs,
         "codex_session_list_failed",
       );
@@ -61,7 +78,7 @@ export function createFetchCodexSessionTransport(
         timeoutMs,
         "codex_session_create_failed",
       );
-      return parseSession(readObject(value, "session") ?? value);
+      return parseSession(readObjectField(value, "session") ?? value);
     },
     async renameSession(sessionId, title) {
       const value = await requestJson(
@@ -75,7 +92,7 @@ export function createFetchCodexSessionTransport(
         timeoutMs,
         "codex_session_rename_failed",
       );
-      return parseSession(readObject(value, "session") ?? value);
+      return parseSession(readObjectField(value, "session") ?? value);
     },
     async archiveSession(sessionId) {
       await requestJson(
@@ -94,13 +111,16 @@ export function createFetchCodexSessionTransport(
         timeoutMs,
         "codex_session_unarchive_failed",
       );
-      return parseSession(readObject(value, "session") ?? value);
+      return parseSession(readObjectField(value, "session") ?? value);
     },
     async deleteSession(sessionId) {
       await requestJson(
         request,
         sessionUrl(options.sessionsUrl, sessionId),
-        { method: "DELETE", headers: await resolveHeaders(options.headers) },
+        {
+          method: "DELETE",
+          headers: (await resolveHeaders(options.headers)) ?? {},
+        },
         timeoutMs,
         "codex_session_delete_failed",
       );
@@ -115,32 +135,41 @@ async function requestJson(
   timeoutMs: number,
   code: string,
 ): Promise<CodexJsonObject> {
-  const controller = new AbortController();
-  const timer =
-    timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    const response = await request(url, { ...init, signal: controller.signal });
-    const value = await response.json().catch(() => null);
-    if (!response.ok || !isObject(value)) {
-      throw new CodexTransportError(
-        code,
-        `Codex session request failed: ${code}`,
-        value,
-      );
-    }
-    return value;
+    return await runRequestWithTimeout(
+      code,
+      timeoutMs,
+      undefined,
+      async (signal) => {
+        const response = await request(url, { ...init, signal });
+        const value = await response.json().catch(() => null);
+        const object = asObject(value);
+        if (!response.ok || !object) {
+          throw new CodexTransportError(
+            code,
+            `Codex session request failed: ${code}`,
+            value,
+          );
+        }
+        return object;
+      },
+    );
   } catch (error) {
-    if (error instanceof CodexTransportError) throw error;
-    const timedOut = controller.signal.aborted;
+    if (error instanceof CodexTransportError) {
+      if (error.code === "codex_request_timeout") {
+        throw new CodexTransportError(
+          "codex_session_request_timeout",
+          "Codex session request timed out",
+          error,
+        );
+      }
+      throw error;
+    }
     throw new CodexTransportError(
-      timedOut ? "codex_session_request_timeout" : code,
-      timedOut
-        ? "Codex session request timed out"
-        : `Codex session request failed: ${code}`,
+      code,
+      `Codex session request failed: ${code}`,
       error,
     );
-  } finally {
-    if (timer) clearTimeout(timer);
   }
 }
 
@@ -155,28 +184,29 @@ function parseSessionPage(value: CodexJsonObject): CodexSessionPage {
   }
   return {
     sessions: rawSessions.map((entry) => parseSession(entry)),
-    nextCursor: readString(value, "nextCursor", "next_cursor"),
+    nextCursor: readObjectString(value, "nextCursor", "next_cursor"),
   };
 }
 
 function parseSession(value: unknown): CodexSession {
-  if (!isObject(value)) return invalidSession(value);
-  const id = readString(value, "id", "conversation_id");
-  const threadId = readString(value, "threadId", "thread_id");
-  const createdAt = readNumber(value, "createdAt", "created_at");
-  const updatedAt = readNumber(value, "updatedAt", "updated_at");
+  const object = asObject(value);
+  if (!object) return invalidSession(value);
+  const id = readObjectString(object, "id", "conversation_id");
+  const threadId = readObjectString(object, "threadId", "thread_id");
+  const createdAt = readObjectNumber(object, "createdAt", "created_at");
+  const updatedAt = readObjectNumber(object, "updatedAt", "updated_at");
   if (!id || !threadId || createdAt === null || updatedAt === null) {
     return invalidSession(value);
   }
   return {
     id,
     threadId,
-    title: readString(value, "title", "name") ?? "New session",
-    preview: readString(value, "preview") ?? "",
+    title: readObjectString(object, "title", "name") ?? "New session",
+    preview: readObjectString(object, "preview") ?? "",
     createdAt,
     updatedAt,
-    archived: readBoolean(value, "archived") ?? false,
-    raw: value,
+    archived: readObjectBoolean(object, "archived") ?? false,
+    raw: object,
   };
 }
 
@@ -201,55 +231,4 @@ function resolveBaseUrl() {
 function relativeUrl(original: string, resolved: URL) {
   if (/^https?:\/\//.test(original)) return resolved.toString();
   return `${resolved.pathname}${resolved.search}`;
-}
-
-function normalizeTimeout(value: number | undefined) {
-  const timeout = value ?? DEFAULT_REQUEST_TIMEOUT_MS;
-  if (!Number.isFinite(timeout) || timeout < 0) {
-    throw new TypeError(
-      "requestTimeoutMs must be a finite non-negative number",
-    );
-  }
-  return timeout;
-}
-
-async function resolveHeaders(headers?: RequestHeaders) {
-  return typeof headers === "function" ? headers() : (headers ?? {});
-}
-
-async function jsonHeaders(headers?: RequestHeaders) {
-  const value = new Headers(await resolveHeaders(headers));
-  if (!value.has("Content-Type")) value.set("Content-Type", "application/json");
-  return value;
-}
-
-function isObject(value: unknown): value is CodexJsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readObject(value: CodexJsonObject, key: string) {
-  const candidate = value[key];
-  return isObject(candidate) ? candidate : null;
-}
-
-function readString(value: CodexJsonObject, ...keys: string[]) {
-  for (const key of keys) {
-    const candidate = value[key];
-    if (typeof candidate === "string") return candidate;
-  }
-  return null;
-}
-
-function readNumber(value: CodexJsonObject, ...keys: string[]) {
-  for (const key of keys) {
-    const candidate = value[key];
-    if (typeof candidate === "number" && Number.isFinite(candidate))
-      return candidate;
-  }
-  return null;
-}
-
-function readBoolean(value: CodexJsonObject, key: string) {
-  const candidate = value[key];
-  return typeof candidate === "boolean" ? candidate : null;
 }

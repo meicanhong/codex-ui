@@ -1,8 +1,5 @@
-import type {
-  CodexAppServerEnvelope,
-  CodexJsonObject,
-  CodexJsonValue,
-} from "../core/index.js";
+import type { CodexAppServerEnvelope, CodexJsonValue } from "../core/index.js";
+import { asObject } from "../core/json.js";
 import { CodexTransportError } from "./types.js";
 
 export type CodexSseFrame = {
@@ -39,28 +36,9 @@ export class CodexSseDecoder {
   }
 }
 
-export function parseAppServerEnvelopeFrame(
-  frame: CodexSseFrame,
+export function parseAppServerEnvelope(
+  value: CodexJsonValue,
 ): CodexAppServerEnvelope {
-  if (frame.event !== "app_server_event") {
-    throw new CodexTransportError(
-      "codex_sse_unexpected_event",
-      `Unexpected SSE event: ${frame.event}`,
-      { event: frame.event },
-    );
-  }
-
-  let value: CodexJsonValue;
-  try {
-    value = JSON.parse(frame.data) as CodexJsonValue;
-  } catch (error) {
-    throw new CodexTransportError(
-      "codex_sse_invalid_json",
-      "Codex SSE frame contains invalid JSON",
-      error,
-    );
-  }
-
   const envelope = asObject(value);
   const kind = envelope?.kind;
   const method = envelope?.method;
@@ -116,6 +94,31 @@ export function parseAppServerEnvelopeFrame(
   };
 }
 
+export function parseAppServerEnvelopeFrame(
+  frame: CodexSseFrame,
+): CodexAppServerEnvelope {
+  if (frame.event !== "app_server_event") {
+    throw new CodexTransportError(
+      "codex_sse_unexpected_event",
+      `Unexpected SSE event: ${frame.event}`,
+      { event: frame.event },
+    );
+  }
+
+  let value: CodexJsonValue;
+  try {
+    value = JSON.parse(frame.data) as CodexJsonValue;
+  } catch (error) {
+    throw new CodexTransportError(
+      "codex_sse_invalid_json",
+      "Codex SSE frame contains invalid JSON",
+      error,
+    );
+  }
+
+  return parseAppServerEnvelope(value);
+}
+
 function parseSseBlock(block: string): CodexSseFrame[] {
   if (!block.trim()) return [];
   let event = "message";
@@ -134,10 +137,4 @@ function parseSseBlock(block: string): CodexSseFrame[] {
     else if (field === "retry" && /^\d+$/.test(value)) retry = Number(value);
   }
   return data.length > 0 ? [{ event, data: data.join("\n"), id, retry }] : [];
-}
-
-function asObject(value: CodexJsonValue | undefined): CodexJsonObject | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value
-    : null;
 }
