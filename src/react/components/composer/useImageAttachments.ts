@@ -1,6 +1,12 @@
 "use client";
 
-import { type ChangeEvent, type ClipboardEvent, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type ClipboardEvent,
+  type DragEvent,
+  useRef,
+  useState,
+} from "react";
 import type { CodexImageInput } from "../../../transport/index.js";
 import type { CodexUiLabels } from "../../presentation.js";
 
@@ -26,6 +32,8 @@ export function useImageAttachments({
 }) {
   const [images, setImages] = useState<PendingImage[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragDepthRef = useRef(0);
   const imagesRef = useRef<PendingImage[]>(images);
   imagesRef.current = images;
   const imageInput = useRef<HTMLInputElement>(null);
@@ -83,6 +91,39 @@ export function useImageAttachments({
     void addImageFiles(files);
   };
 
+  const onDragEnter = (event: DragEvent<HTMLElement>) => {
+    if (!enabled || !hasFileDragPayload(event)) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const onDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!enabled || !hasFileDragPayload(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "copy";
+    }
+  };
+
+  const onDragLeave = () => {
+    if (!enabled) return;
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragging(false);
+    }
+  };
+
+  const onDrop = (event: DragEvent<HTMLElement>) => {
+    if (!enabled) return;
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void addImageFiles(files);
+  };
+
   const removeImage = (id: string) => {
     setImages((current) => current.filter((candidate) => candidate.id !== id));
   };
@@ -101,12 +142,28 @@ export function useImageAttachments({
     images,
     imageError,
     imageInput,
+    isDragging,
+    addImageFiles,
     onImageChange,
     onPaste,
+    onDragEnter,
+    onDragOver,
+    onDragLeave,
+    onDrop,
     removeImage,
     clearImages,
     restoreImagesIfEmpty,
   };
+}
+
+function hasFileDragPayload(event: DragEvent<HTMLElement>) {
+  const dataTransfer = event.dataTransfer;
+  if (!dataTransfer) return false;
+  if (dataTransfer.files && dataTransfer.files.length > 0) return true;
+  if (dataTransfer.types) {
+    return Array.from(dataTransfer.types).includes("Files");
+  }
+  return false;
 }
 
 function readFileAsDataUrl(file: File) {

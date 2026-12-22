@@ -124,6 +124,26 @@ export function formatDuration(durationMs: number) {
   return seconds ? `${minutes}m ${seconds}s` : `${minutes}m`;
 }
 
+export function formatStepDuration(durationMs: number) {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return "";
+  if (durationMs < 1000) return `${Math.round(durationMs)}ms`;
+  if (durationMs < 60_000) {
+    const seconds = durationMs / 1000;
+    const rounded = Math.round(seconds * 10) / 10;
+    return Number.isInteger(rounded) ? `${rounded}s` : `${rounded.toFixed(1)}s`;
+  }
+  return formatDuration(durationMs);
+}
+
+export function isRenderableImageSource(value: string) {
+  return (
+    value.startsWith("data:image/") ||
+    value.startsWith("blob:") ||
+    value.startsWith("https://") ||
+    value.startsWith("http://")
+  );
+}
+
 export function extractUserText(item: CodexRenderableThreadItem) {
   if (item.type !== "userMessage") return "";
   return item.content

@@ -52,6 +52,15 @@ export type CodexUiLabels = {
   userInputCustomPlaceholder?: string;
   userInputFailed?: string;
   followUpQuestions?: string;
+  copyReply?: string;
+  copiedReply?: string;
+  stepCount?: (count: number) => string;
+  completedSteps?: (count: number, duration: string) => string;
+  elapsed?: (duration: string) => string;
+  newSession?: string;
+  dropImagesHint?: string;
+  closePreview?: string;
+  openPreview?: string;
 };
 
 export const defaultCodexUiLabels: CodexUiLabels = {
@@ -111,6 +120,16 @@ export const defaultCodexUiLabels: CodexUiLabels = {
   userInputCustomPlaceholder: "Type your answer...",
   userInputFailed: "Your answer could not be sent. Try again.",
   followUpQuestions: "Follow-up options",
+  copyReply: "Copy reply",
+  copiedReply: "Copied",
+  stepCount: (count) => `${count} ${count === 1 ? "step" : "steps"}`,
+  completedSteps: (count, duration) =>
+    `${count} ${count === 1 ? "step" : "steps"} · ${duration}`,
+  elapsed: (duration) => duration,
+  newSession: "New session",
+  dropImagesHint: "Drop images to attach",
+  closePreview: "Close image preview",
+  openPreview: "View full image",
 };
 
 export type CodexSessionLabels = {
@@ -211,6 +230,15 @@ export const zhCNCodexLabels: {
     userInputCustomPlaceholder: "输入你的回答...",
     userInputFailed: "回答发送失败，请重试。",
     followUpQuestions: "快捷追问",
+    copyReply: "复制回复",
+    copiedReply: "已复制",
+    stepCount: (count) => `${count} 步`,
+    completedSteps: (count, duration) => `已完成 ${count} 个步骤 · ${duration}`,
+    elapsed: (duration) => `耗时 ${duration}`,
+    newSession: "新建会话",
+    dropImagesHint: "松开以添加图片",
+    closePreview: "关闭图片预览",
+    openPreview: "查看大图",
   },
   session: {
     newSession: "新建会话",

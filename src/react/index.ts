@@ -25,6 +25,10 @@ export {
   type CodexAgentMessageProps,
 } from "./components/items/CodexAgentMessage.js";
 export {
+  CodexPreviewImage,
+  type CodexPreviewImageProps,
+} from "./components/items/CodexImageLightbox.js";
+export {
   CodexReasoning,
   type CodexReasoningProps,
 } from "./components/items/CodexReasoning.js";
@@ -72,6 +76,7 @@ export {
   type CodexFloatingWidgetMode,
   type CodexFloatingWidgetPosition,
   type CodexFloatingWidgetProps,
+  type CodexFloatingWidgetTheme,
 } from "./components/widget/CodexFloatingWidget.js";
 export {
   type CodexSessionController,

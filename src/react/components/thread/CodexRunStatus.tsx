@@ -8,17 +8,21 @@ import {
   formatDuration,
   getTurnDuration,
 } from "../../presentation.js";
-import { ChevronIcon, Spinner } from "../icons/Icons.js";
+import { ChevronIcon } from "../icons/Icons.js";
 
 export type CodexRunStatusProps = {
   turn: CodexTurnState;
   now?: number;
   labels?: Partial<CodexUiLabels>;
+  stepCount?: number;
+  activeLabel?: string | null;
 };
 
 export function CodexRunStatus({
+  activeLabel,
   labels: labelOverrides,
   now,
+  stepCount,
   turn,
 }: CodexRunStatusProps) {
   const { labels } = useCodexUiConfig({ labels: labelOverrides });
@@ -33,18 +37,33 @@ export function CodexRunStatus({
 
   const effectiveNow = now !== undefined ? now : tick;
   const duration = formatDuration(getTurnDuration(turn, effectiveNow));
-  const statusLabel =
-    turn.status === "inProgress"
-      ? labels.working(duration)
-      : turn.status === "completed"
-        ? labels.completed(duration)
-        : turn.status === "interrupted"
-          ? labels.interrupted(duration)
-          : labels.failed(duration);
+  const isRunning = turn.status === "inProgress";
+
+  const statusLabel = isRunning
+    ? activeLabel
+      ? `${activeLabel} · ${duration}`
+      : labels.working(duration)
+    : turn.status === "completed"
+      ? stepCount && stepCount > 0 && labels.completedSteps
+        ? labels.completedSteps(stepCount, duration)
+        : labels.completed(duration)
+      : turn.status === "interrupted"
+        ? labels.interrupted(duration)
+        : labels.failed(duration);
+
   return (
-    <span className="codex-ui-run-status">
+    <span className="codex-ui-run-status" data-status={turn.status}>
+      {isRunning ? (
+        <span aria-hidden="true" className="codex-ui-run-pulse" />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="codex-ui-run-dot"
+          data-status={turn.status}
+        />
+      )}
       <span className="codex-ui-run-status-label">{statusLabel}</span>
-      {turn.status === "inProgress" ? <Spinner /> : <ChevronIcon />}
+      <ChevronIcon />
     </span>
   );
 }

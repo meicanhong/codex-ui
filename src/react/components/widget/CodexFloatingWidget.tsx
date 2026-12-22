@@ -20,7 +20,7 @@ import {
 import { CodexUiConfigProvider } from "../../context/ui-config-context.js";
 import { joinClassNames, zhCNCodexLabels } from "../../presentation.js";
 import { CodexChat, type CodexChatProps } from "../chat/CodexChat.js";
-import { WidgetIcon } from "../icons/Icons.js";
+import { SessionIcon, WidgetIcon } from "../icons/Icons.js";
 import {
   CodexSessionSwitcher,
   type CodexSessionSwitcherProps,
@@ -29,6 +29,7 @@ import {
 export type CodexFloatingWidgetMode = "popover" | "drawer";
 export type CodexFloatingWidgetPosition = "bottom-right" | "bottom-left";
 export type CodexFloatingWidgetLocale = "zh-CN" | "en";
+export type CodexFloatingWidgetTheme = "light" | "dark" | "auto";
 
 export type CodexFloatingWidgetLauncherInfo = {
   open: boolean;
@@ -45,6 +46,7 @@ export type CodexFloatingWidgetProps = {
   defaultMode?: CodexFloatingWidgetMode;
   onModeChange?: (mode: CodexFloatingWidgetMode) => void;
   position?: CodexFloatingWidgetPosition;
+  theme?: CodexFloatingWidgetTheme;
   title?: string;
   subtitle?: string;
   locale?: CodexFloatingWidgetLocale;
@@ -59,6 +61,7 @@ type WidgetCopy = {
   defaultTitle: string;
   openAssistant: string;
   closeAssistant: string;
+  newSession: string;
   switchToDrawer: string;
   switchToPopover: string;
   runningLabel: string;
@@ -70,6 +73,7 @@ const WIDGET_COPY: Record<CodexFloatingWidgetLocale, WidgetCopy> = {
     defaultTitle: "Codex Assistant",
     openAssistant: "Open Codex Assistant",
     closeAssistant: "Close Codex Assistant",
+    newSession: "New session",
     switchToDrawer: "Expand to side drawer",
     switchToPopover: "Collapse to floating popover",
     runningLabel: "Running",
@@ -79,6 +83,7 @@ const WIDGET_COPY: Record<CodexFloatingWidgetLocale, WidgetCopy> = {
     defaultTitle: "Codex 助手",
     openAssistant: "打开 Codex 助手",
     closeAssistant: "关闭 Codex 助手",
+    newSession: "新建会话",
     switchToDrawer: "切换为侧边抽屉",
     switchToPopover: "切换为悬浮窗",
     runningLabel: "运行中",
@@ -101,9 +106,10 @@ export function CodexFloatingWidget({
   sessionSwitcherProps,
   showSessionSwitcher,
   subtitle,
+  theme = "light",
   title,
 }: CodexFloatingWidgetProps) {
-  const { running } = useCodexThreadActions();
+  const { capabilities, running } = useCodexThreadActions();
   const state = useCodexThreadState();
   const sessionController = useOptionalCodexSessions();
 
@@ -164,7 +170,10 @@ export function CodexFloatingWidget({
       ) {
         return;
       }
-      if (panelRef.current?.querySelector(".codex-ui-session-layer")) {
+      if (
+        panelRef.current?.querySelector(".codex-ui-session-layer") ||
+        document.querySelector(".codex-ui-lightbox")
+      ) {
         return;
       }
       setOpen(false);
@@ -179,6 +188,10 @@ export function CodexFloatingWidget({
   const resolvedTitle = title ?? copy.defaultTitle;
   const shouldShowSessionSwitcher =
     (showSessionSwitcher ?? true) && sessionController !== null;
+  const newSessionDisabled =
+    !sessionController ||
+    sessionController.mutating ||
+    (running && capabilities.backgroundTurns !== true);
 
   const mergedSessionLabels = useMemo(() => {
     const localeLabels =
@@ -186,6 +199,8 @@ export function CodexFloatingWidget({
     if (!localeLabels && !sessionSwitcherProps?.labels) return undefined;
     return { ...localeLabels, ...sessionSwitcherProps?.labels };
   }, [locale, sessionSwitcherProps?.labels]);
+
+  const newSessionLabel = mergedSessionLabels?.newSession ?? copy.newSession;
 
   const widgetHeader = (
     <header className="codex-ui-widget-header">
@@ -214,6 +229,18 @@ export function CodexFloatingWidget({
         </div>
       </div>
       <div className="codex-ui-widget-header-actions">
+        {sessionController ? (
+          <button
+            aria-label={newSessionLabel}
+            className="codex-ui-widget-icon-btn"
+            disabled={newSessionDisabled}
+            onClick={() => void sessionController.createSession()}
+            title={newSessionLabel}
+            type="button"
+          >
+            <SessionIcon name="compose" />
+          </button>
+        ) : null}
         <button
           aria-label={
             currentMode === "popover"
@@ -287,6 +314,7 @@ export function CodexFloatingWidget({
       data-open={isOpen ? "true" : "false"}
       data-position={position}
       data-running={running ? "true" : "false"}
+      data-theme={theme}
     >
       {isOpen ? (
         <div

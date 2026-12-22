@@ -52,12 +52,17 @@ export function CodexComposer({
     imageError,
     imageInput,
     images,
+    isDragging,
+    onDragEnter,
+    onDragLeave,
+    onDragOver,
+    onDrop,
     onImageChange,
     onPaste,
     removeImage,
     restoreImagesIfEmpty,
   } = useImageAttachments({
-    enabled: imageInputEnabled,
+    enabled: imageInputEnabled && !inputDisabled,
     labels,
     maxImages,
     maxImageBytes,
@@ -106,10 +111,21 @@ export function CodexComposer({
         "codex-ui-composer",
         images.length > 0 ? "has-images" : undefined,
         canSteer ? "is-steering" : undefined,
+        isDragging ? "is-dragging" : undefined,
         className,
       )}
+      onDragEnter={onDragEnter}
+      onDragLeave={onDragLeave}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
       onSubmit={(event) => void submit(event)}
     >
+      {isDragging ? (
+        <output className="codex-ui-drop-overlay">
+          <ImageIcon />
+          <span>{labels.dropImagesHint ?? "Drop images to attach"}</span>
+        </output>
+      ) : null}
       {imageInputEnabled ? (
         <input
           accept="image/jpeg,image/png,image/webp"

@@ -19,6 +19,7 @@ import {
 } from "../../presentation.js";
 import { selectApprovalHistory } from "../approval/approval-format.js";
 import { CodexApprovalHistory } from "../approval/CodexApproval.js";
+import { SparkIcon } from "../icons/Icons.js";
 import { CodexRenderedError } from "./CodexError.js";
 import { CodexTurn } from "./CodexTurn.js";
 
@@ -26,6 +27,7 @@ export type CodexThreadViewProps = {
   state: CodexThreadState;
   now?: number;
   className?: string;
+  showTokenUsage?: boolean;
   labels?: Partial<CodexUiLabels>;
   renderMarkdown?: (text: string, tone: CodexMarkdownTone) => ReactNode;
   renderImage?: (source: string, alt: string) => ReactNode;
@@ -48,6 +50,7 @@ export function CodexThreadView({
   renderImage,
   renderItem,
   renderMarkdown,
+  showTokenUsage = false,
   state,
 }: CodexThreadViewProps) {
   return (
@@ -63,6 +66,7 @@ export function CodexThreadView({
         className={className}
         now={now}
         renderEmpty={renderEmpty}
+        showTokenUsage={showTokenUsage}
         state={state}
       />
     </CodexUiConfigProvider>
@@ -73,11 +77,13 @@ function CodexThreadViewInner({
   className,
   now,
   renderEmpty,
+  showTokenUsage,
   state,
 }: {
   className?: string;
   now?: number;
   renderEmpty?: CodexThreadViewProps["renderEmpty"];
+  showTokenUsage: boolean;
   state: CodexThreadState;
 }) {
   const { labels } = useCodexUiConfig();
@@ -93,7 +99,7 @@ function CodexThreadViewInner({
         {customEmpty === undefined ? (
           <>
             <span aria-hidden="true" className="codex-ui-empty-mark">
-              ✦
+              <SparkIcon />
             </span>
             <h2>{labels.emptyTitle}</h2>
             <p>{labels.emptyDescription}</p>
@@ -138,7 +144,7 @@ function CodexThreadViewInner({
           context={{ scope: "thread", error: state.lastError, state }}
         />
       ) : null}
-      {state.tokenUsage ? (
+      {showTokenUsage && state.tokenUsage ? (
         <div className="codex-ui-token-usage">
           {labels.tokenUsage(state.tokenUsage.total.totalTokens)}
         </div>

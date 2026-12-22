@@ -4,6 +4,8 @@ import { useCodexUiConfig } from "../../context/ui-config-context.js";
 import {
   type CodexToolPresentation,
   type CodexUiLabels,
+  formatStepDuration,
+  isRenderableImageSource,
   joinClassNames,
 } from "../../presentation.js";
 import { Spinner, ToolIcon } from "../icons/Icons.js";
@@ -14,10 +16,12 @@ export type CodexToolCallProps = {
   labels?: Partial<CodexUiLabels>;
   renderImage?: (source: string, alt: string) => ReactNode;
   getToolPresentation?: (item: CodexItemState) => CodexToolPresentation | null;
+  hideGeneratedImage?: boolean;
 };
 
 export function CodexToolCall({
   getToolPresentation: getToolPresentationOverride,
+  hideGeneratedImage = false,
   itemState,
   labels: labelOverrides,
   renderImage: renderImageOverride,
@@ -33,29 +37,42 @@ export function CodexToolCall({
   const itemError = getItemError(itemState);
   const itemDetails = getItemDetails(itemState);
   const isMcpToolCall = item.type === "mcpToolCall";
+  const stepDurationMs = getItemDurationMs(itemState);
+  const stepDuration =
+    stepDurationMs !== null ? formatStepDuration(stepDurationMs) : "";
+
   return (
-    <div className="codex-ui-process-row codex-ui-tool-row">
+    <div
+      className="codex-ui-process-row codex-ui-tool-row"
+      data-failed={itemError ? "true" : undefined}
+      data-lifecycle={itemState.lifecycle}
+    >
       {itemState.lifecycle === "started" ? (
         <Spinner />
       ) : (
         <ToolIcon isMcpToolCall={isMcpToolCall} />
       )}
-      <div>
-        <div
-          className={joinClassNames(
-            "codex-ui-tool-heading",
-            isMcpToolCall ? "is-inline" : undefined,
-          )}
-        >
-          <span>{presentation.label}</span>
-          {presentation.detail ? (
-            isMcpToolCall ? (
-              <code className="codex-ui-tool-inline-detail">
-                {presentation.detail}
-              </code>
-            ) : (
-              <small>{presentation.detail}</small>
-            )
+      <div className="codex-ui-tool-body">
+        <div className="codex-ui-tool-header">
+          <div
+            className={joinClassNames(
+              "codex-ui-tool-heading",
+              isMcpToolCall ? "is-inline" : undefined,
+            )}
+          >
+            <span className="codex-ui-tool-label">{presentation.label}</span>
+            {presentation.detail ? (
+              isMcpToolCall ? (
+                <code className="codex-ui-tool-inline-detail">
+                  {presentation.detail}
+                </code>
+              ) : (
+                <small>{presentation.detail}</small>
+              )
+            ) : null}
+          </div>
+          {stepDuration ? (
+            <span className="codex-ui-step-duration">{stepDuration}</span>
           ) : null}
         </div>
         {itemState.progress.map((progress, index) => (
@@ -67,7 +84,8 @@ export function CodexToolCall({
         {itemDetails ? (
           <ToolDetails label={config.labels.details} text={itemDetails} />
         ) : null}
-        {item.type === "imageGeneration" &&
+        {!hideGeneratedImage &&
+        item.type === "imageGeneration" &&
         isRenderableImageSource(item.result) ? (
           <div className="codex-ui-generated-image">
             {config.renderImage(
@@ -83,11 +101,21 @@ export function CodexToolCall({
   );
 }
 
-function isRenderableImageSource(value: string) {
-  return (
-    value.startsWith("data:image/") ||
-    value.startsWith("blob:") ||
-    value.startsWith("https://") ||
-    value.startsWith("http://")
-  );
+function getItemDurationMs(itemState: CodexItemState): number | null {
+  const item = itemState.item;
+  if (
+    "durationMs" in item &&
+    typeof item.durationMs === "number" &&
+    Number.isFinite(item.durationMs)
+  ) {
+    return item.durationMs;
+  }
+  if (
+    itemState.completedAtMs !== null &&
+    itemState.startedAtMs !== null &&
+    itemState.completedAtMs >= itemState.startedAtMs
+  ) {
+    return itemState.completedAtMs - itemState.startedAtMs;
+  }
+  return null;
 }

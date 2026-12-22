@@ -13,6 +13,7 @@ import type {
   CodexTurnError,
   CodexTurnState,
 } from "../../core/index.js";
+import { CodexPreviewImage } from "../components/items/CodexImageLightbox.js";
 import { CodexMarkdown } from "../markdown.js";
 import {
   type CodexMarkdownTone,
@@ -68,7 +69,7 @@ export function defaultMarkdown(text: string, tone: CodexMarkdownTone) {
 }
 
 export function defaultImage(source: string, alt: string) {
-  return <img alt={alt} loading="lazy" src={source} />;
+  return <CodexPreviewImage alt={alt} source={source} />;
 }
 
 const defaultUiConfig: CodexUiConfig = {

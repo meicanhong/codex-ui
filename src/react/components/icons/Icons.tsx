@@ -3,7 +3,22 @@ export function Spinner() {
 }
 
 export function ChevronIcon() {
-  return <span aria-hidden="true" className="codex-ui-chevron" />;
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-chevron"
+      fill="none"
+      viewBox="0 0 16 16"
+    >
+      <path
+        d="m4.5 6 3.5 3.5L11.5 6"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
 }
 
 export function ToolIcon({ isMcpToolCall }: { isMcpToolCall: boolean }) {
@@ -17,11 +32,24 @@ export function ToolIcon({ isMcpToolCall }: { isMcpToolCall: boolean }) {
             stroke="currentColor"
             strokeLinecap="round"
             strokeLinejoin="round"
-            strokeWidth="1.8"
+            strokeWidth="1.75"
           />
         </svg>
       ) : (
-        "⌁"
+        <svg
+          aria-hidden="true"
+          className="codex-ui-tool-svg"
+          fill="none"
+          viewBox="0 0 24 24"
+        >
+          <path
+            d="m5 8 4 4-4 4m6 0h8"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="1.75"
+          />
+        </svg>
       )}
     </span>
   );
@@ -30,13 +58,183 @@ export function ToolIcon({ isMcpToolCall }: { isMcpToolCall: boolean }) {
 export function ReasoningIcon() {
   return (
     <span aria-hidden="true" className="codex-ui-reasoning-icon">
-      ✦
+      <svg
+        aria-hidden="true"
+        className="codex-ui-reasoning-svg"
+        fill="none"
+        viewBox="0 0 24 24"
+      >
+        <path
+          d="M12 3.5 14.1 9.9 20.5 12l-6.4 2.1L12 20.5l-2.1-6.4L3.5 12l6.4-2.1L12 3.5Z"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.75"
+        />
+      </svg>
     </span>
   );
 }
 
+export function SparkIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-spark-icon"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M12 3 14.3 9.7 21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3L12 3Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
+export function CopyIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-action-svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <rect
+        height="13"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        width="13"
+        x="8"
+        y="8"
+      />
+      <path
+        d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3h-8A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
+export function CheckIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-action-svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="m5 12.5 4.5 4.5L19 7.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
+export function PlusIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-action-svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M12 5v14M5 12h14"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
+export function ExpandIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-action-svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M15 4h5v5M9 20H4v-5M20 4l-6.5 6.5M4 20l6.5-6.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
+export function SunIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-action-svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="12" r="4" stroke="currentColor" strokeWidth="1.75" />
+      <path
+        d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
+export function MoonIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-action-svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
 export function ArrowIcon() {
-  return <span aria-hidden="true">↑</span>;
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-send-icon"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M12 19V5m0 0-5.5 5.5M12 5l5.5 5.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
 }
 
 export function ImageIcon() {
@@ -51,7 +249,7 @@ export function ImageIcon() {
         height="16"
         rx="3"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="1.75"
         width="18"
         x="3"
         y="4"
@@ -62,7 +260,7 @@ export function ImageIcon() {
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"
-        strokeWidth="1.8"
+        strokeWidth="1.75"
       />
     </svg>
   );
@@ -80,7 +278,7 @@ export function CloseIcon() {
         d="m3 3 6 6M9 3 3 9"
         stroke="currentColor"
         strokeLinecap="round"
-        strokeWidth="1.5"
+        strokeWidth="1.75"
       />
     </svg>
   );
@@ -110,7 +308,7 @@ export function SessionIcon({
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"
-        strokeWidth="1.8"
+        strokeWidth="1.75"
       >
         {paths[name]}
       </g>
@@ -152,7 +350,7 @@ export function WidgetIcon({
         stroke="currentColor"
         strokeLinecap="round"
         strokeLinejoin="round"
-        strokeWidth="1.8"
+        strokeWidth="1.75"
       >
         {paths[name]}
       </g>
