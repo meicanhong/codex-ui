@@ -202,7 +202,8 @@ export function CodexThreadProvider({
   const abortRef = useRef<AbortController | null>(null);
   const activeTurnIdRef = useRef<string | null>(null);
   const backgroundTurnIdRef = useRef<string | null>(null);
-  const resumePendingRef = useRef(false);
+  const resumeEpochRef = useRef<number | null>(null);
+  const resumeTokenRef = useRef(0);
   const loadEpochRef = useRef(0);
   const loadActiveRef = useRef(false);
   const mountedRef = useRef(false);
@@ -281,16 +282,19 @@ export function CodexThreadProvider({
 
   const resumeBackgroundTurn = useCallback(
     async (conversationId: string, expectedEpoch?: number) => {
+      const targetEpoch = expectedEpoch ?? loadEpochRef.current;
       if (
         transport.capabilities.backgroundTurns !== true ||
         !transport.findActiveBackgroundTurn ||
         !transport.subscribeBackgroundTurn ||
         abortRef.current ||
-        resumePendingRef.current
+        resumeEpochRef.current === targetEpoch
       ) {
         return false;
       }
-      resumePendingRef.current = true;
+      const token = resumeTokenRef.current + 1;
+      resumeTokenRef.current = token;
+      resumeEpochRef.current = targetEpoch;
       try {
         const backgroundTurn = await transport.findActiveBackgroundTurn({
           conversationId,
@@ -299,8 +303,8 @@ export function CodexThreadProvider({
           !backgroundTurn ||
           !mountedRef.current ||
           abortRef.current ||
-          (expectedEpoch !== undefined &&
-            loadEpochRef.current !== expectedEpoch)
+          resumeTokenRef.current !== token ||
+          loadEpochRef.current !== targetEpoch
         ) {
           return false;
         }
@@ -331,10 +335,18 @@ export function CodexThreadProvider({
         });
         return true;
       } catch (value) {
-        if (mountedRef.current) reportError(value);
+        if (
+          mountedRef.current &&
+          resumeTokenRef.current === token &&
+          loadEpochRef.current === targetEpoch
+        ) {
+          reportError(value);
+        }
         return false;
       } finally {
-        resumePendingRef.current = false;
+        if (resumeTokenRef.current === token) {
+          resumeEpochRef.current = null;
+        }
       }
     },
     [dispatch, reportError, runnerRefs, store, transport],
@@ -681,13 +693,14 @@ export function CodexThreadProvider({
       }
       const toolName =
         typeof request.params.tool === "string" ? request.params.tool : null;
-      if (!toolName) continue;
+      if (!toolName || !Object.hasOwn(tools, toolName)) continue;
       const handler = tools[toolName];
-      if (!handler) continue;
+      if (typeof handler !== "function") continue;
       const requestKey = String(request.requestId);
       if (handledDynamicToolIdsRef.current.has(requestKey)) continue;
       handledDynamicToolIdsRef.current.add(requestKey);
 
+      const epoch = loadEpochRef.current;
       const args = request.params.arguments ?? null;
       const callId =
         typeof request.params.callId === "string"
@@ -703,14 +716,14 @@ export function CodexThreadProvider({
       void Promise.resolve()
         .then(() => handler(args, context))
         .then((result) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || loadEpochRef.current !== epoch) return;
           return respondToServerRequest(request.requestId, {
             contentItems: result.contentItems,
             success: result.success,
           });
         })
         .catch((value) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || loadEpochRef.current !== epoch) return;
           const nextError = reportError(value);
           return respondToServerRequest(request.requestId, {
             contentItems: [{ type: "inputText", text: nextError.message }],

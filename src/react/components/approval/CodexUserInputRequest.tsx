@@ -50,9 +50,12 @@ export function CodexUserInputRequest({
     };
   }, []);
 
+  const readOwn = (record: Record<string, string>, key: string): string =>
+    (Object.hasOwn(record, key) ? record[key] : undefined) ?? "";
+
   const hasAnswer = questions.every((question) => {
-    const chosen = selectedOptions[question.id];
-    const custom = (customValues[question.id] ?? "").trim();
+    const chosen = readOwn(selectedOptions, question.id);
+    const custom = readOwn(customValues, question.id).trim();
     return Boolean(chosen || custom);
   });
 
@@ -62,12 +65,19 @@ export function CodexUserInputRequest({
     setSubmitting(true);
     setFailed(false);
 
-    const answers: Record<string, { answers: string[] }> = {};
+    const answers: Record<string, { answers: string[] }> = Object.create(
+      null,
+    ) as Record<string, { answers: string[] }>;
     for (const question of questions) {
-      const custom = (customValues[question.id] ?? "").trim();
-      const chosen = selectedOptions[question.id];
+      const custom = readOwn(customValues, question.id).trim();
+      const chosen = readOwn(selectedOptions, question.id);
       const values = custom ? [custom] : chosen ? [chosen] : [];
-      answers[question.id] = { answers: values };
+      Object.defineProperty(answers, question.id, {
+        value: { answers: values },
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
     }
 
     try {
@@ -101,8 +111,8 @@ export function CodexUserInputRequest({
       >
         <strong>{labels.userInputTitle ?? "Codex needs your input"}</strong>
         {questions.map((question) => {
-          const selected = selectedOptions[question.id] ?? "";
-          const customValue = customValues[question.id] ?? "";
+          const selected = readOwn(selectedOptions, question.id);
+          const customValue = readOwn(customValues, question.id);
           const showCustomInput =
             !question.options ||
             question.options.length === 0 ||

@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useState } from "react";
 import { useCodexThreadActions } from "../../context/thread-context.js";
 import { useCodexUiConfig } from "../../context/ui-config-context.js";
 import { type CodexUiLabels, joinClassNames } from "../../presentation.js";
@@ -39,8 +39,6 @@ export function CodexComposer({
   } = useCodexThreadActions();
   const { labels } = useCodexUiConfig({ labels: labelOverrides });
   const [message, setMessage] = useState("");
-  const messageRef = useRef(message);
-  messageRef.current = message;
 
   const imageInputEnabled = capabilities.imageInput === true;
   const canSteer =
@@ -75,7 +73,6 @@ export function CodexComposer({
     const submittedImages = images;
     const steering = canSteer;
     setMessage("");
-    messageRef.current = "";
     clearImages();
     try {
       const sent = steering

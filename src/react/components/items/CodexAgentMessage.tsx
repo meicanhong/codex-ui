@@ -54,7 +54,7 @@ export function CodexAgentMessage({
       !threadActions.running &&
       !threadActions.threadLoading
     ) {
-      void threadActions.sendMessage(answer);
+      void threadActions.sendMessage(answer).catch(() => {});
     }
   };
 

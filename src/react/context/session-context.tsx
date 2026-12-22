@@ -107,6 +107,7 @@ export function CodexSessionProvider({
         threadId: session.threadId,
       });
       if (!loaded || !mountedRef.current) return false;
+      activeRef.current = session;
       setActiveSession(session);
       setError(null);
       onSessionChange?.(session);
@@ -159,6 +160,7 @@ export function CodexSessionProvider({
       if (preferred) return activate(preferred);
       if (autoCreate) return createSession();
       thread.resetThread();
+      activeRef.current = null;
       setActiveSession(null);
       onSessionChange?.(null);
       return true;
@@ -256,6 +258,7 @@ export function CodexSessionProvider({
             ),
           );
           if (activeRef.current?.id === sessionId) {
+            activeRef.current = session;
             setActiveSession(session);
             onSessionChange?.(session);
           }
@@ -272,6 +275,7 @@ export function CodexSessionProvider({
       const next = nextSessions.find((entry) => !entry.archived) ?? null;
       if (next) return activate(next);
       thread.resetThread();
+      activeRef.current = null;
       setActiveSession(null);
       onSessionChange?.(null);
       return true;
