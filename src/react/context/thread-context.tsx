@@ -1,34 +1,65 @@
+"use client";
+
 import {
   createContext,
-  type Dispatch,
   type PropsWithChildren,
   useCallback,
   useContext,
   useEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   type CodexApprovalDecision,
-  type CodexAppServerEnvelope,
   type CodexEvent,
   type CodexJsonValue,
+  type CodexModelOption,
+  type CodexSkillOption,
   type CodexThreadState,
+  type CodexUserInput,
   createCodexThreadState,
   reduceCodexEvent,
-  selectTurns,
-} from "../core/index.js";
+} from "../../core/index.js";
 import {
   type CodexImageInput,
   type CodexRuntimeStatus,
   type CodexTransport,
+  type CodexTransportCapabilities,
   CodexTransportError,
-} from "../transport/index.js";
+} from "../../transport/index.js";
+import {
+  approvalDecisionEquals,
+  createDefaultId,
+  findRunningTurnId,
+  readErrorCode,
+  runTurnStream,
+  toError,
+} from "./turn-runner.js";
 
-export type CodexThreadController = {
-  state: CodexThreadState;
+export type CodexDynamicToolContentItem =
+  | { type: "inputText"; text: string }
+  | { type: "inputImage"; imageUrl: string };
+
+export type CodexDynamicToolResult = {
+  contentItems: CodexDynamicToolContentItem[];
+  success: boolean;
+};
+
+export type CodexDynamicToolContext = {
+  callId: string;
+  tool: string;
+  threadId: string;
+  turnId: string;
+};
+
+export type CodexDynamicToolHandler = (
+  args: CodexJsonValue,
+  context: CodexDynamicToolContext,
+) => Promise<CodexDynamicToolResult> | CodexDynamicToolResult;
+
+export type CodexThreadActions = {
   runtimeStatus: CodexRuntimeStatus | null;
   statusLoading: boolean;
   threadLoading: boolean;
@@ -36,8 +67,16 @@ export type CodexThreadController = {
   activeTurnId: string | null;
   error: Error | null;
   transport: CodexTransport;
+  capabilities: CodexTransportCapabilities;
+  models: CodexModelOption[];
+  skills: CodexSkillOption[];
   refreshStatus: () => Promise<void>;
+  refreshCatalog: () => Promise<void>;
   sendMessage: (
+    message: string,
+    images?: readonly CodexImageInput[],
+  ) => Promise<boolean>;
+  steerTurn: (
     message: string,
     images?: readonly CodexImageInput[],
   ) => Promise<boolean>;
@@ -52,6 +91,10 @@ export type CodexThreadController = {
     requestId: string | number,
     result: CodexJsonValue,
   ) => Promise<boolean>;
+};
+
+export type CodexThreadController = CodexThreadActions & {
+  state: CodexThreadState;
 };
 
 export type CodexThreadReference = {
@@ -70,17 +113,54 @@ export type CodexThreadProviderProps = PropsWithChildren<{
   /** @deprecated Use createConversationId; kept as a compatibility alias. */
   createThreadId?: () => string;
   autoRefreshStatus?: boolean;
+  dynamicTools?: Record<string, CodexDynamicToolHandler>;
   onError?: (error: Error) => void;
   onEvent?: (event: CodexEvent, state: CodexThreadState) => void;
 }>;
 
-const CodexThreadContext = createContext<CodexThreadController | null>(null);
+type ThreadStateStore = {
+  getState: () => CodexThreadState;
+  subscribe: (listener: () => void) => () => void;
+  dispatch: (event: CodexEvent) => CodexThreadState;
+};
+
+function createThreadStateStore(
+  initialState: CodexThreadState,
+  onEventRef: { current: CodexThreadProviderProps["onEvent"] },
+): ThreadStateStore {
+  let current = initialState;
+  const listeners = new Set<() => void>();
+  return {
+    getState: () => current,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    dispatch: (event) => {
+      const next = reduceCodexEvent(current, event);
+      if (next !== current) {
+        current = next;
+        for (const listener of listeners) listener();
+      }
+      onEventRef.current?.(event, next);
+      return next;
+    },
+  };
+}
+
+const CodexThreadStateContext = createContext<CodexThreadState | null>(null);
+const CodexThreadActionsContext = createContext<CodexThreadActions | null>(
+  null,
+);
 
 export function CodexThreadProvider({
   autoRefreshStatus = true,
   children,
   createConversationId,
   createThreadId,
+  dynamicTools,
   initialConversationId = null,
   initialState,
   initialThreadId = null,
@@ -88,10 +168,25 @@ export function CodexThreadProvider({
   onEvent,
   transport,
 }: CodexThreadProviderProps) {
-  const [state, baseDispatch] = useReducer(
-    reduceCodexEvent,
-    initialState ?? createCodexThreadState(initialThreadId),
+  const onEventRef = useRef(onEvent);
+  onEventRef.current = onEvent;
+  const dynamicToolsRef = useRef(dynamicTools);
+  dynamicToolsRef.current = dynamicTools;
+
+  const storeRef = useRef<ThreadStateStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = createThreadStateStore(
+      initialState ?? createCodexThreadState(initialThreadId),
+      onEventRef,
+    );
+  }
+  const store = storeRef.current;
+  const state = useSyncExternalStore(
+    store.subscribe,
+    store.getState,
+    store.getState,
   );
+
   const [runtimeStatus, setRuntimeStatus] = useState<CodexRuntimeStatus | null>(
     null,
   );
@@ -100,7 +195,9 @@ export function CodexThreadProvider({
   const [running, setRunning] = useState(false);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
-  const stateRef = useRef(state);
+  const [models, setModels] = useState<CodexModelOption[]>([]);
+  const [skills, setSkills] = useState<CodexSkillOption[]>([]);
+
   const conversationIdRef = useRef<string | null>(initialConversationId);
   const abortRef = useRef<AbortController | null>(null);
   const activeTurnIdRef = useRef<string | null>(null);
@@ -109,11 +206,27 @@ export function CodexThreadProvider({
   const loadEpochRef = useRef(0);
   const loadActiveRef = useRef(false);
   const mountedRef = useRef(false);
-  const dispatch = useEventDispatch(baseDispatch, stateRef, onEvent);
+  const handledDynamicToolIdsRef = useRef<Set<string>>(new Set());
 
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
+  const runnerRefs = useMemo(
+    () => ({
+      abortRef,
+      activeTurnIdRef,
+      backgroundTurnIdRef,
+      mountedRef,
+    }),
+    [],
+  );
+
+  const dispatch = useCallback(
+    (event: CodexEvent) => {
+      if (event.kind === "resetThread") {
+        handledDynamicToolIdsRef.current.clear();
+      }
+      return store.dispatch(event);
+    },
+    [store],
+  );
 
   const reportError = useCallback(
     (value: unknown) => {
@@ -141,31 +254,33 @@ export function CodexThreadProvider({
     }
   }, [reportError, transport]);
 
-  const consumeTurnEvents = useCallback(
-    async (
-      events: AsyncIterable<CodexAppServerEnvelope>,
-      controller: AbortController,
-    ) => {
-      for await (const event of events) {
-        if (controller.signal.aborted) break;
-        if (event.method === "turn/started") {
-          const turn = event.params.turn;
-          if (turn && typeof turn === "object" && !Array.isArray(turn)) {
-            const id = turn.id;
-            if (typeof id === "string") {
-              activeTurnIdRef.current = id;
-              setActiveTurnId(id);
-            }
-          }
-        }
-        dispatch(event);
-      }
-    },
-    [dispatch],
-  );
+  const refreshCatalog = useCallback(async () => {
+    const canListModels =
+      transport.capabilities.models === true &&
+      typeof transport.listModels === "function";
+    const canListSkills =
+      transport.capabilities.skills === true &&
+      typeof transport.listSkills === "function";
+    if (!canListModels && !canListSkills) return;
+    const [modelsResult, skillsResult] = await Promise.allSettled([
+      canListModels && transport.listModels
+        ? transport.listModels()
+        : Promise.resolve(null),
+      canListSkills && transport.listSkills
+        ? transport.listSkills()
+        : Promise.resolve(null),
+    ]);
+    if (!mountedRef.current) return;
+    if (modelsResult.status === "fulfilled" && modelsResult.value !== null) {
+      setModels(modelsResult.value);
+    }
+    if (skillsResult.status === "fulfilled" && skillsResult.value !== null) {
+      setSkills(skillsResult.value);
+    }
+  }, [transport]);
 
   const resumeBackgroundTurn = useCallback(
-    async (conversationId: string) => {
+    async (conversationId: string, expectedEpoch?: number) => {
       if (
         transport.capabilities.backgroundTurns !== true ||
         !transport.findActiveBackgroundTurn ||
@@ -180,7 +295,13 @@ export function CodexThreadProvider({
         const backgroundTurn = await transport.findActiveBackgroundTurn({
           conversationId,
         });
-        if (!backgroundTurn || !mountedRef.current || abortRef.current) {
+        if (
+          !backgroundTurn ||
+          !mountedRef.current ||
+          abortRef.current ||
+          (expectedEpoch !== undefined &&
+            loadEpochRef.current !== expectedEpoch)
+        ) {
           return false;
         }
         const controller = new AbortController();
@@ -189,41 +310,26 @@ export function CodexThreadProvider({
         conversationIdRef.current = conversationId;
         setRunning(true);
         setError(null);
-        try {
-          await consumeTurnEvents(
-            transport.subscribeBackgroundTurn(
+        const subscribe = transport.subscribeBackgroundTurn;
+        void runTurnStream({
+          controller,
+          dispatch,
+          fallbackThreadId: store.getState().threadId,
+          getState: store.getState,
+          refs: runnerRefs,
+          reportError,
+          setActiveTurnId,
+          setRunning,
+          startStream: async () =>
+            subscribe(
               {
                 conversationId,
                 turnId: backgroundTurn.turnId,
               },
               { signal: controller.signal },
             ),
-            controller,
-          );
-          return true;
-        } catch (value) {
-          if (controller.signal.aborted || isAbortError(value)) return true;
-          const nextError = reportError(value);
-          dispatch({
-            kind: "transportError",
-            threadId: stateRef.current.threadId,
-            turnId: activeTurnIdRef.current,
-            code: readErrorCode(nextError),
-            message: nextError.message,
-            occurredAt: Date.now(),
-          });
-          return false;
-        } finally {
-          if (abortRef.current === controller) {
-            abortRef.current = null;
-            backgroundTurnIdRef.current = null;
-            activeTurnIdRef.current = null;
-            if (mountedRef.current) {
-              setRunning(false);
-              setActiveTurnId(null);
-            }
-          }
-        }
+        });
+        return true;
       } catch (value) {
         if (mountedRef.current) reportError(value);
         return false;
@@ -231,12 +337,15 @@ export function CodexThreadProvider({
         resumePendingRef.current = false;
       }
     },
-    [consumeTurnEvents, dispatch, reportError, transport],
+    [dispatch, reportError, runnerRefs, store, transport],
   );
 
   useEffect(() => {
-    if (autoRefreshStatus) void refreshStatus();
-  }, [autoRefreshStatus, refreshStatus]);
+    if (autoRefreshStatus) {
+      void refreshStatus();
+      void refreshCatalog();
+    }
+  }, [autoRefreshStatus, refreshCatalog, refreshStatus]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -273,7 +382,7 @@ export function CodexThreadProvider({
         conversationIdRef.current ??
         (createConversationId ?? createThreadId ?? createDefaultId)();
       conversationIdRef.current = conversationId;
-      const threadId = stateRef.current.threadId ?? initialThreadId;
+      const threadId = store.getState().threadId ?? initialThreadId;
       abortRef.current = controller;
       setRunning(true);
       setActiveTurnId(null);
@@ -281,77 +390,105 @@ export function CodexThreadProvider({
       setError(null);
       dispatch({ kind: "clearTransportError" });
 
-      try {
-        const request = {
-          conversationId,
-          threadId,
-          message,
-          ...(images.length ? { images } : {}),
-        };
-        if (
-          transport.capabilities.backgroundTurns === true &&
-          transport.startBackgroundTurn &&
-          transport.subscribeBackgroundTurn
-        ) {
-          const backgroundTurn = await transport.startBackgroundTurn(request, {
-            signal: controller.signal,
-          });
-          backgroundTurnIdRef.current = backgroundTurn.turnId;
-          await consumeTurnEvents(
-            transport.subscribeBackgroundTurn(
+      const request = {
+        conversationId,
+        threadId,
+        message,
+        ...(images.length ? { images } : {}),
+      };
+
+      return runTurnStream({
+        controller,
+        dispatch,
+        fallbackThreadId: threadId,
+        getState: store.getState,
+        refs: runnerRefs,
+        reportError,
+        setActiveTurnId,
+        setRunning,
+        startStream: async () => {
+          if (
+            transport.capabilities.backgroundTurns === true &&
+            transport.startBackgroundTurn &&
+            transport.subscribeBackgroundTurn
+          ) {
+            const backgroundTurn = await transport.startBackgroundTurn(
+              request,
+              { signal: controller.signal },
+            );
+            backgroundTurnIdRef.current = backgroundTurn.turnId;
+            return transport.subscribeBackgroundTurn(
               { conversationId, turnId: backgroundTurn.turnId },
               { signal: controller.signal },
-            ),
-            controller,
-          );
-        } else {
-          await consumeTurnEvents(
-            transport.startTurn(request, { signal: controller.signal }),
-            controller,
-          );
-        }
-        return true;
-      } catch (value) {
-        if (controller.signal.aborted || isAbortError(value)) return true;
-        const nextError = reportError(value);
-        dispatch({
-          kind: "transportError",
-          threadId: stateRef.current.threadId ?? threadId,
-          turnId: activeTurnIdRef.current,
-          code: readErrorCode(nextError),
-          message: nextError.message,
-          occurredAt: Date.now(),
-        });
-        return false;
-      } finally {
-        if (abortRef.current === controller) {
-          abortRef.current = null;
-          backgroundTurnIdRef.current = null;
-          activeTurnIdRef.current = null;
-          if (mountedRef.current) {
-            setRunning(false);
-            setActiveTurnId(null);
+            );
           }
-        }
-      }
+          return transport.startTurn(request, { signal: controller.signal });
+        },
+      });
     },
     [
       createConversationId,
       createThreadId,
-      consumeTurnEvents,
       dispatch,
       initialThreadId,
       reportError,
+      runnerRefs,
+      store,
       transport,
     ],
+  );
+
+  const steerTurn = useCallback(
+    async (rawMessage: string, images: readonly CodexImageInput[] = []) => {
+      const message = rawMessage.trim();
+      if (!message && images.length === 0) return true;
+      if (
+        transport.capabilities.steer !== true ||
+        typeof transport.steerTurn !== "function"
+      ) {
+        return false;
+      }
+      const currentState = store.getState();
+      const threadId = currentState.threadId;
+      const expectedTurnId =
+        activeTurnIdRef.current ?? findRunningTurnId(currentState);
+      if (!abortRef.current || !threadId || !expectedTurnId) {
+        return false;
+      }
+
+      const input: CodexUserInput[] = [];
+      if (message) {
+        input.push({ type: "text", text: message, text_elements: [] });
+      }
+      for (const image of images) {
+        input.push({
+          type: "image",
+          url: image.url,
+          ...(image.detail ? { detail: image.detail } : {}),
+        });
+      }
+
+      setError(null);
+      try {
+        await transport.steerTurn(
+          { threadId, expectedTurnId, input },
+          { signal: abortRef.current.signal },
+        );
+        return true;
+      } catch (value) {
+        reportError(value);
+        return false;
+      }
+    },
+    [reportError, store, transport],
   );
 
   const stop = useCallback(async () => {
     const controller = abortRef.current;
     if (!controller) return;
-    const threadId = stateRef.current.threadId;
-    const turnId =
-      activeTurnIdRef.current ?? findRunningTurnId(stateRef.current);
+    const currentState = store.getState();
+    const threadId = currentState.threadId;
+    const turnId = activeTurnIdRef.current ?? findRunningTurnId(currentState);
     const backgroundTurnId = backgroundTurnIdRef.current;
     const conversationId = conversationIdRef.current;
     abortRef.current = null;
@@ -404,7 +541,7 @@ export function CodexThreadProvider({
           });
         });
     }
-  }, [dispatch, reportError, transport]);
+  }, [dispatch, reportError, store, transport]);
 
   const loadThread = useCallback(
     async (thread: string | CodexThreadReference) => {
@@ -435,7 +572,7 @@ export function CodexThreadProvider({
         conversationIdRef.current = reference.conversationId;
         dispatch({ kind: "resetThread", threadId: reference.threadId });
         for (const event of events) dispatch(event);
-        void resumeBackgroundTurn(reference.conversationId);
+        await resumeBackgroundTurn(reference.conversationId, epoch);
         return true;
       } catch (value) {
         if (mountedRef.current && loadEpochRef.current === epoch) {
@@ -468,7 +605,7 @@ export function CodexThreadProvider({
     async (requestId: string | number, decision: CodexApprovalDecision) => {
       setError(null);
       try {
-        const approval = stateRef.current.approvalsById[String(requestId)];
+        const approval = store.getState().approvalsById[String(requestId)];
         if (!approval || approval.status !== "pending") {
           throw new CodexTransportError(
             "codex_approval_not_found",
@@ -502,14 +639,14 @@ export function CodexThreadProvider({
         return false;
       }
     },
-    [dispatch, reportError, transport],
+    [dispatch, reportError, store, transport],
   );
 
   const respondToServerRequest = useCallback(
     async (requestId: string | number, result: CodexJsonValue) => {
       setError(null);
       try {
-        const request = stateRef.current.serverRequestsById[String(requestId)];
+        const request = store.getState().serverRequestsById[String(requestId)];
         if (!request || request.status !== "pending") {
           throw new CodexTransportError(
             "codex_server_request_not_found",
@@ -532,12 +669,64 @@ export function CodexThreadProvider({
         return false;
       }
     },
-    [dispatch, reportError, transport],
+    [dispatch, reportError, store, transport],
   );
 
-  const value = useMemo<CodexThreadController>(
+  useEffect(() => {
+    const tools = dynamicToolsRef.current;
+    if (!tools) return;
+    for (const request of Object.values(state.serverRequestsById)) {
+      if (request.status !== "pending" || request.method !== "item/tool/call") {
+        continue;
+      }
+      const toolName =
+        typeof request.params.tool === "string" ? request.params.tool : null;
+      if (!toolName) continue;
+      const handler = tools[toolName];
+      if (!handler) continue;
+      const requestKey = String(request.requestId);
+      if (handledDynamicToolIdsRef.current.has(requestKey)) continue;
+      handledDynamicToolIdsRef.current.add(requestKey);
+
+      const args = request.params.arguments ?? null;
+      const callId =
+        typeof request.params.callId === "string"
+          ? request.params.callId
+          : requestKey;
+      const context: CodexDynamicToolContext = {
+        callId,
+        tool: toolName,
+        threadId: request.threadId ?? state.threadId ?? "",
+        turnId: request.turnId ?? "",
+      };
+
+      void Promise.resolve()
+        .then(() => handler(args, context))
+        .then((result) => {
+          if (!mountedRef.current) return;
+          return respondToServerRequest(request.requestId, {
+            contentItems: result.contentItems,
+            success: result.success,
+          });
+        })
+        .catch((value) => {
+          if (!mountedRef.current) return;
+          const nextError = reportError(value);
+          return respondToServerRequest(request.requestId, {
+            contentItems: [{ type: "inputText", text: nextError.message }],
+            success: false,
+          });
+        });
+    }
+  }, [
+    reportError,
+    respondToServerRequest,
+    state.serverRequestsById,
+    state.threadId,
+  ]);
+
+  const actions = useMemo<CodexThreadActions>(
     () => ({
-      state,
       runtimeStatus,
       statusLoading,
       threadLoading,
@@ -545,8 +734,13 @@ export function CodexThreadProvider({
       activeTurnId,
       error,
       transport,
+      capabilities: transport.capabilities,
+      models,
+      skills,
       refreshStatus,
+      refreshCatalog,
       sendMessage,
+      steerTurn,
       stop,
       loadThread,
       resetThread,
@@ -557,15 +751,18 @@ export function CodexThreadProvider({
       activeTurnId,
       error,
       loadThread,
-      resetThread,
+      models,
+      refreshCatalog,
       refreshStatus,
+      resetThread,
       respondToApproval,
       respondToServerRequest,
       running,
       runtimeStatus,
       sendMessage,
-      state,
+      skills,
       statusLoading,
+      steerTurn,
       stop,
       threadLoading,
       transport,
@@ -573,109 +770,40 @@ export function CodexThreadProvider({
   );
 
   return (
-    <CodexThreadContext.Provider value={value}>
-      {children}
-    </CodexThreadContext.Provider>
+    <CodexThreadActionsContext.Provider value={actions}>
+      <CodexThreadStateContext.Provider value={state}>
+        {children}
+      </CodexThreadStateContext.Provider>
+    </CodexThreadActionsContext.Provider>
   );
 }
 
-export function useCodexThread() {
-  const context = useContext(CodexThreadContext);
-  if (!context) {
-    throw new Error("useCodexThread must be used inside CodexThreadProvider");
-  }
-  return context;
-}
-
-function useEventDispatch(
-  dispatch: Dispatch<CodexEvent>,
-  stateRef: { current: CodexThreadState },
-  onEvent: CodexThreadProviderProps["onEvent"],
-) {
-  return useCallback(
-    (event: CodexEvent) => {
-      const nextState = reduceCodexEvent(stateRef.current, event);
-      stateRef.current = nextState;
-      dispatch(event);
-      onEvent?.(event, nextState);
-    },
-    [dispatch, onEvent, stateRef],
-  );
-}
-
-function findRunningTurnId(state: CodexThreadState) {
-  return (
-    [...selectTurns(state)]
-      .reverse()
-      .find((turn) => turn.status === "inProgress")?.id ?? null
-  );
-}
-
-function createDefaultId() {
-  const runtimeCrypto = globalThis.crypto;
-  if (typeof runtimeCrypto?.randomUUID === "function") {
-    return runtimeCrypto.randomUUID();
-  }
-
-  const bytes = new Uint8Array(16);
-  if (typeof runtimeCrypto?.getRandomValues === "function") {
-    runtimeCrypto.getRandomValues(bytes);
-  } else {
-    for (let index = 0; index < bytes.length; index += 1) {
-      bytes[index] = Math.floor(Math.random() * 256);
-    }
-  }
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0"));
-  return [
-    hex.slice(0, 4).join(""),
-    hex.slice(4, 6).join(""),
-    hex.slice(6, 8).join(""),
-    hex.slice(8, 10).join(""),
-    hex.slice(10, 16).join(""),
-  ].join("-");
-}
-
-function isAbortError(value: unknown) {
-  return value instanceof Error && value.name === "AbortError";
-}
-
-function toError(value: unknown) {
-  return value instanceof Error ? value : new Error(String(value));
-}
-
-function readErrorCode(error: Error) {
-  return "code" in error && typeof error.code === "string"
-    ? error.code
-    : "codex_transport_error";
-}
-
-function approvalDecisionEquals(
-  left: CodexApprovalDecision,
-  right: CodexApprovalDecision,
-) {
-  if (typeof left === "string" || typeof right === "string") {
-    return left === right;
-  }
-  if ("acceptWithExecpolicyAmendment" in left) {
-    if (!("acceptWithExecpolicyAmendment" in right)) return false;
-    const leftAmendment =
-      left.acceptWithExecpolicyAmendment.execpolicy_amendment;
-    const rightAmendment =
-      right.acceptWithExecpolicyAmendment.execpolicy_amendment;
-    return (
-      leftAmendment.length === rightAmendment.length &&
-      leftAmendment.every((entry, index) => entry === rightAmendment[index])
+export function useCodexThreadState() {
+  const state = useContext(CodexThreadStateContext);
+  if (!state) {
+    throw new Error(
+      "useCodexThreadState must be used inside CodexThreadProvider",
     );
   }
-  if (!("applyNetworkPolicyAmendment" in right)) return false;
-  const leftAmendment =
-    left.applyNetworkPolicyAmendment.network_policy_amendment;
-  const rightAmendment =
-    right.applyNetworkPolicyAmendment.network_policy_amendment;
-  return (
-    leftAmendment.host === rightAmendment.host &&
-    leftAmendment.action === rightAmendment.action
-  );
+  return state;
+}
+
+export function useCodexThreadActions() {
+  const actions = useContext(CodexThreadActionsContext);
+  if (!actions) {
+    throw new Error(
+      "useCodexThreadActions must be used inside CodexThreadProvider",
+    );
+  }
+  return actions;
+}
+
+export function useOptionalCodexThreadActions() {
+  return useContext(CodexThreadActionsContext);
+}
+
+export function useCodexThread(): CodexThreadController {
+  const state = useCodexThreadState();
+  const actions = useCodexThreadActions();
+  return useMemo(() => ({ ...actions, state }), [actions, state]);
 }

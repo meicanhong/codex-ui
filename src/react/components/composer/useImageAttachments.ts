@@ -1,0 +1,123 @@
+"use client";
+
+import { type ChangeEvent, type ClipboardEvent, useRef, useState } from "react";
+import type { CodexImageInput } from "../../../transport/index.js";
+import type { CodexUiLabels } from "../../presentation.js";
+
+export type PendingImage = CodexImageInput & {
+  id: string;
+  name: string;
+};
+
+const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+export const DEFAULT_MAX_IMAGES = 4;
+export const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+export function useImageAttachments({
+  enabled,
+  labels,
+  maxImageBytes,
+  maxImages,
+}: {
+  enabled: boolean;
+  labels: CodexUiLabels;
+  maxImages: number;
+  maxImageBytes: number;
+}) {
+  const [images, setImages] = useState<PendingImage[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const imagesRef = useRef<PendingImage[]>(images);
+  imagesRef.current = images;
+  const imageInput = useRef<HTMLInputElement>(null);
+
+  const addImageFiles = async (files: File[]) => {
+    if (!enabled || files.length === 0) return;
+    setImageError(null);
+    const availableSlots = Math.max(0, maxImages - imagesRef.current.length);
+    if (files.length > availableSlots) {
+      setImageError(labels.imageLimitReached(maxImages));
+    }
+    const pending: PendingImage[] = [];
+    for (const [index, file] of files.slice(0, availableSlots).entries()) {
+      if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
+        setImageError(labels.imageTypeUnsupported(file.name));
+        continue;
+      }
+      if (file.size > maxImageBytes) {
+        setImageError(
+          labels.imageTooLarge(
+            file.name,
+            Math.ceil(maxImageBytes / 1024 / 1024),
+          ),
+        );
+        continue;
+      }
+      try {
+        pending.push({
+          id: `${Date.now()}-${index}-${file.name}`,
+          name: file.name,
+          url: await readFileAsDataUrl(file),
+          detail: "auto",
+        });
+      } catch {
+        setImageError(labels.imageReadFailed(file.name));
+      }
+    }
+    if (pending.length > 0) {
+      setImages((current) => [...current, ...pending].slice(0, maxImages));
+    }
+  };
+
+  const onImageChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    void addImageFiles(files);
+  };
+
+  const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData.files).filter((file) =>
+      file.type.startsWith("image/"),
+    );
+    if (files.length === 0) return;
+    event.preventDefault();
+    void addImageFiles(files);
+  };
+
+  const removeImage = (id: string) => {
+    setImages((current) => current.filter((candidate) => candidate.id !== id));
+  };
+
+  const clearImages = () => {
+    setImages([]);
+    setImageError(null);
+  };
+
+  const restoreImagesIfEmpty = (previous: PendingImage[]) => {
+    if (previous.length === 0) return;
+    setImages((current) => (current.length === 0 ? previous : current));
+  };
+
+  return {
+    images,
+    imageError,
+    imageInput,
+    onImageChange,
+    onPaste,
+    removeImage,
+    clearImages,
+    restoreImagesIfEmpty,
+  };
+}
+
+function readFileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () =>
+      reject(reader.error ?? new Error("codex_image_read_failed"));
+    reader.onload = () =>
+      typeof reader.result === "string"
+        ? resolve(reader.result)
+        : reject(new Error("codex_image_read_failed"));
+    reader.readAsDataURL(file);
+  });
+}

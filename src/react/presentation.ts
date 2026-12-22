@@ -4,106 +4,19 @@ import type {
   CodexTurnState,
 } from "../core/index.js";
 
+export {
+  type CodexSessionLabels,
+  type CodexUiLabels,
+  defaultCodexSessionLabels,
+  defaultCodexUiLabels,
+  zhCNCodexLabels,
+} from "./i18n/labels.js";
+
 export type CodexMarkdownTone = "commentary" | "reasoning" | "answer" | "code";
 
 export type CodexToolPresentation = {
   label: string;
   detail?: string | null;
-};
-
-export type CodexUiLabels = {
-  emptyTitle: string;
-  emptyDescription: string;
-  composerPlaceholder: string;
-  send: string;
-  stop: string;
-  attachImages: string;
-  removeImage: (name: string) => string;
-  imageLimitReached: (limit: number) => string;
-  imageTooLarge: (name: string, maxMegabytes: number) => string;
-  imageTypeUnsupported: (name: string) => string;
-  imageReadFailed: (name: string) => string;
-  starting: string;
-  working: (duration: string) => string;
-  completed: (duration: string) => string;
-  interrupted: (duration: string) => string;
-  failed: (duration: string) => string;
-  approve: string;
-  approveForSession: string;
-  approveWithExecPolicy: string;
-  applyNetworkPolicy: (host: string, action: "allow" | "deny") => string;
-  decline: string;
-  cancel: string;
-  approvalTitle: string;
-  approvalWaiting: string;
-  approvalAccepted: string;
-  approvalRejected: string;
-  approvalCanceled: string;
-  approvalResolved: string;
-  approvalUnavailable: string;
-  approvalFailed: string;
-  approvalCommand: string;
-  approvalWorkingDirectory: string;
-  approvalNetworkHost: string;
-  approvalFiles: string;
-  approvalWriteRoot: string;
-  serverRequestPending: (method: string) => string;
-  details: string;
-  plan: string;
-  changes: string;
-  citations: string;
-  hookPrompt: string;
-  tokenUsage: (tokens: number) => string;
-  unknownItem: (type: string) => string;
-};
-
-export const defaultCodexUiLabels: CodexUiLabels = {
-  emptyTitle: "What can I help with?",
-  emptyDescription: "Ask Codex to investigate, explain, or build something.",
-  composerPlaceholder: "Message Codex",
-  send: "Send message",
-  stop: "Stop",
-  attachImages: "Attach images",
-  removeImage: (name) => `Remove ${name}`,
-  imageLimitReached: (limit) => `You can attach up to ${limit} images.`,
-  imageTooLarge: (name, maxMegabytes) =>
-    `${name} is larger than ${maxMegabytes} MB.`,
-  imageTypeUnsupported: (name) => `${name} is not a supported image type.`,
-  imageReadFailed: (name) => `${name} could not be read.`,
-  starting: "Starting",
-  working: (duration) => `Worked for ${duration}`,
-  completed: (duration) => `Worked for ${duration}`,
-  interrupted: (duration) => `Interrupted after ${duration}`,
-  failed: (duration) => `Stopped after ${duration}`,
-  approve: "Approve",
-  approveForSession: "Approve for session",
-  approveWithExecPolicy: "Approve and remember this command",
-  applyNetworkPolicy: (host, action) =>
-    `${action === "allow" ? "Allow" : "Deny"} ${host} and remember`,
-  decline: "Decline",
-  cancel: "Cancel",
-  approvalTitle: "Codex needs your approval",
-  approvalWaiting: "Waiting for approval",
-  approvalAccepted: "Approval accepted",
-  approvalRejected: "Approval rejected",
-  approvalCanceled: "Approval canceled",
-  approvalResolved: "Approval completed",
-  approvalUnavailable: "The host has not configured approval handling.",
-  approvalFailed: "The decision could not be sent. Try again.",
-  approvalCommand: "Command",
-  approvalWorkingDirectory: "Working directory",
-  approvalNetworkHost: "Network host",
-  approvalFiles: "Files",
-  approvalWriteRoot: "Write scope",
-  serverRequestPending: (method) =>
-    `Codex is waiting for the host to handle ${method}.`,
-  details: "Details",
-  plan: "Plan",
-  changes: "Changes",
-  citations: "Sources",
-  hookPrompt: "Hook prompt",
-  tokenUsage: (tokens) => `${tokens.toLocaleString()} tokens`,
-  unknownItem: (type) => `Received ${type}`,
 };
 
 export function defaultToolPresentation(
@@ -155,6 +68,11 @@ export function defaultToolPresentation(
               ? `Used ${item.tool}`
               : `Using ${item.tool}`,
         detail: item.namespace,
+      };
+    case "functionCallOutput":
+      return {
+        label: `Output from ${item.name}`,
+        detail: item.namespace ?? null,
       };
     case "collabAgentToolCall":
       return {
@@ -231,4 +149,14 @@ export function extractUserText(item: CodexRenderableThreadItem) {
 
 function formatMediaReference(reference: string) {
   return reference.startsWith("data:") ? "[Image]" : `[Image] ${reference}`;
+}
+
+export function truncateText(value: string, limit: number) {
+  return value.length > limit
+    ? `${value.slice(0, limit)}\n… (${value.length - limit} more characters)`
+    : value;
+}
+
+export function joinClassNames(...values: Array<string | undefined>) {
+  return values.filter(Boolean).join(" ");
 }
