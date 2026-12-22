@@ -162,13 +162,25 @@ describe("Codex UI redesign", () => {
             durationMs: 120,
           },
         }),
-        event(3, "turn/completed", {
+        event(3, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "userMessage",
+            id: "user-1",
+            clientId: null,
+            content: [{ type: "text", text: "Hello", text_elements: [] }],
+            startedAtMs: new Date(2026, 11, 22, 14, 17).getTime(),
+            completedAtMs: new Date(2026, 11, 22, 14, 17).getTime(),
+          },
+        }),
+        event(4, "turn/completed", {
           threadId: "thread-1",
           turn: {
             id: "turn-1",
             status: "completed",
-            startedAt: 100,
-            completedAt: 3100,
+            startedAt: new Date(2026, 11, 22, 14, 17).getTime(),
+            completedAt: new Date(2026, 11, 22, 14, 17).getTime() + 3000,
             durationMs: 3000,
             items: [
               {
@@ -195,10 +207,14 @@ describe("Codex UI redesign", () => {
     expect(container.querySelector(".codex-ui-timeline-step")).toBeTruthy();
     expect(screen.getByText("120ms")).toBeTruthy();
 
-    // Reply footer shows duration and step count
+    // User message shows timestamp below bubble
+    const userTime = container.querySelector(".codex-ui-user-timestamp");
+    expect(userTime?.textContent).toBe("2026-12-22 14:17");
+
+    // Reply footer shows timestamp and duration
     const footer = container.querySelector(".codex-ui-turn-footer");
+    expect(footer?.textContent).toContain("2026-12-22 14:17");
     expect(footer?.textContent).toContain("3s");
-    expect(footer?.textContent).toContain("1 step");
 
     // Copy button copies final reply text and toggles copied state
     const copyBtn = screen.getByRole("button", { name: "Copy reply" });

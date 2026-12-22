@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 import type { CodexItemState, CodexTurnState } from "../../../core/index.js";
 import { useCodexUiConfig } from "../../context/ui-config-context.js";
-import type { CodexMarkdownTone, CodexUiLabels } from "../../presentation.js";
+import {
+  type CodexMarkdownTone,
+  type CodexUiLabels,
+  formatMessageTimestamp,
+} from "../../presentation.js";
 
 export type CodexUserMessageProps = {
   itemState: CodexItemState;
@@ -38,9 +42,17 @@ export function CodexUserMessage({
     config.renderMarkdown,
   );
   if (custom === undefined && !content) return null;
+  const timestamp = formatMessageTimestamp(
+    itemState.completedAtMs ?? itemState.startedAtMs ?? turn.startedAt,
+  );
   return (
-    <div className="codex-ui-user-message">
-      {custom !== undefined ? custom : content}
+    <div className="codex-ui-user-group">
+      <div className="codex-ui-user-message">
+        {custom !== undefined ? custom : content}
+      </div>
+      {timestamp ? (
+        <time className="codex-ui-user-timestamp">{timestamp}</time>
+      ) : null}
     </div>
   );
 }

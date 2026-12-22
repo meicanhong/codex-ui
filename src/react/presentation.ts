@@ -153,6 +153,27 @@ export function formatDuration(durationMs: number) {
   return seconds ? `${minutes}m ${seconds}s` : `${minutes}m`;
 }
 
+const MIN_REAL_TIMESTAMP_MS = 946_684_800_000; // 2000-01-01T00:00:00Z
+
+export function formatMessageTimestamp(
+  timestampMs: number | null | undefined,
+): string | null {
+  if (
+    typeof timestampMs !== "number" ||
+    !Number.isFinite(timestampMs) ||
+    timestampMs < MIN_REAL_TIMESTAMP_MS
+  ) {
+    return null;
+  }
+  const date = new Date(timestampMs);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day} ${hours}:${minutes}`;
+}
+
 export function formatStepDuration(durationMs: number) {
   if (!Number.isFinite(durationMs) || durationMs < 0) return "";
   if (durationMs < 1000) return `${Math.round(durationMs)}ms`;

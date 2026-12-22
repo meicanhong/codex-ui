@@ -18,6 +18,7 @@ import {
   type CodexUiLabels,
   defaultToolPresentation,
   formatDuration,
+  formatMessageTimestamp,
   getTurnDuration,
   isRenderableImageSource,
 } from "../../presentation.js";
@@ -169,11 +170,13 @@ function CodexTurnInner({
   const elapsedText = config.labels.elapsed
     ? config.labels.elapsed(turnDuration)
     : turnDuration;
-  const stepText =
-    stepCount > 0
-      ? (config.labels.stepCount?.(stepCount) ??
-        `${stepCount} ${stepCount === 1 ? "step" : "steps"}`)
-      : null;
+  const lastFinal = finals[finals.length - 1];
+  const replyTimestamp = formatMessageTimestamp(
+    turn.completedAt ??
+      lastFinal?.completedAtMs ??
+      lastFinal?.startedAtMs ??
+      turn.startedAt,
+  );
 
   const handleCopy = async () => {
     if (!finalCopyText || !globalThis.navigator?.clipboard?.writeText) return;
@@ -286,15 +289,15 @@ function CodexTurnInner({
       {showReplyFooter ? (
         <footer className="codex-ui-turn-footer">
           <div className="codex-ui-turn-meta">
-            <span>{elapsedText}</span>
-            {stepText ? (
+            {replyTimestamp ? (
               <>
+                <time>{replyTimestamp}</time>
                 <span aria-hidden="true" className="codex-ui-turn-meta-sep">
                   ·
                 </span>
-                <span>{stepText}</span>
               </>
             ) : null}
+            <span>{elapsedText}</span>
           </div>
           {finalCopyText ? (
             <button
