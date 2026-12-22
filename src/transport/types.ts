@@ -39,6 +39,11 @@ export type CodexImageInput = {
   detail?: "auto" | "low" | "high" | "original";
 };
 
+export type CodexSkillInput = {
+  name: string;
+  path: string;
+};
+
 export type CodexStartTurnRequest = {
   /** Stable host-owned conversation key used to preserve a session across turns. */
   conversationId: string;
@@ -46,6 +51,7 @@ export type CodexStartTurnRequest = {
   threadId: string | null;
   message: string;
   images?: readonly CodexImageInput[];
+  skills?: readonly CodexSkillInput[];
   clientTurnId?: string;
 };
 

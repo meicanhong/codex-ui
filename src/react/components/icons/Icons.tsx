@@ -266,6 +266,25 @@ export function ImageIcon() {
   );
 }
 
+export function SkillIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-attach-skill-icon"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M13 3 4.5 14h6.5l-1 7L19.5 10H13V3Z"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
 export function CloseIcon() {
   return (
     <svg

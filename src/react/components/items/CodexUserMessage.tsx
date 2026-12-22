@@ -77,7 +77,11 @@ function renderUserContent(
           </span>,
         ];
       case "skill":
-        return [<span key={key}>${part.name}</span>];
+        return [
+          <span className="codex-ui-user-skill-tag" key={key}>
+            ${part.name}
+          </span>,
+        ];
       case "mention":
         return [<span key={key}>@{part.name}</span>];
       default:

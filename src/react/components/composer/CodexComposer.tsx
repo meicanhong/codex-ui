@@ -1,15 +1,27 @@
 "use client";
 
-import { type FormEvent, type KeyboardEvent, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { CodexSkillOption } from "../../../core/index.js";
+import type { CodexSkillInput } from "../../../transport/index.js";
 import { useCodexThreadActions } from "../../context/thread-context.js";
 import { useCodexUiConfig } from "../../context/ui-config-context.js";
 import { type CodexUiLabels, joinClassNames } from "../../presentation.js";
-import { ArrowIcon, CloseIcon, ImageIcon } from "../icons/Icons.js";
+import { ArrowIcon, CloseIcon, ImageIcon, SkillIcon } from "../icons/Icons.js";
 import {
   DEFAULT_MAX_IMAGE_BYTES,
   DEFAULT_MAX_IMAGES,
   useImageAttachments,
 } from "./useImageAttachments.js";
+
+const SKILL_TRIGGER_PATTERN = /(?:^|\s)([/$]([^\s]*))$/;
+const MAX_VISIBLE_SKILLS = 12;
 
 export type CodexComposerProps = {
   className?: string;
@@ -32,6 +44,7 @@ export function CodexComposer({
     capabilities,
     running,
     sendMessage,
+    skills,
     steerTurn,
     stop,
     threadLoading,
@@ -39,6 +52,12 @@ export function CodexComposer({
   } = useCodexThreadActions();
   const { labels } = useCodexUiConfig({ labels: labelOverrides });
   const [message, setMessage] = useState("");
+  const [selectedSkills, setSelectedSkills] = useState<CodexSkillInput[]>([]);
+  const [manualMenuOpen, setManualMenuOpen] = useState(false);
+  const [dismissedTrigger, setDismissedTrigger] = useState<string | null>(null);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const imageInputEnabled = capabilities.imageInput === true;
   const canSteer =
@@ -46,6 +65,61 @@ export function CodexComposer({
     capabilities.steer === true &&
     typeof transport.steerTurn === "function";
   const inputDisabled = disabled || threadLoading || (running && !canSteer);
+
+  const availableSkills = useMemo(
+    () => skills.filter((skill) => skill.enabled !== false),
+    [skills],
+  );
+  const hasSkills = availableSkills.length > 0;
+
+  const triggerMatch =
+    hasSkills && !inputDisabled ? message.match(SKILL_TRIGGER_PATTERN) : null;
+  const triggerToken = triggerMatch?.[1] ?? null;
+  const triggerQuery = triggerMatch?.[2] ?? "";
+  const isTriggerActive = triggerToken !== null && dismissedTrigger !== message;
+  const isSkillMenuOpen =
+    hasSkills && !inputDisabled && (manualMenuOpen || isTriggerActive);
+
+  const filteredSkills = useMemo(() => {
+    if (!isSkillMenuOpen) return [];
+    const query = isTriggerActive ? triggerQuery.trim().toLowerCase() : "";
+    const matches = query
+      ? availableSkills.filter((skill) => {
+          const haystacks = [
+            skill.name,
+            skill.displayName ?? "",
+            skill.shortDescription ?? "",
+            skill.description,
+          ];
+          return haystacks.some((value) => value.toLowerCase().includes(query));
+        })
+      : availableSkills;
+    return matches.slice(0, MAX_VISIBLE_SKILLS);
+  }, [availableSkills, isSkillMenuOpen, isTriggerActive, triggerQuery]);
+
+  const activeIndex =
+    filteredSkills.length > 0
+      ? Math.min(highlightedIndex, filteredSkills.length - 1)
+      : 0;
+
+  const selectedSkillPaths = useMemo(
+    () => new Set(selectedSkills.map((skill) => skill.path)),
+    [selectedSkills],
+  );
+
+  useEffect(() => {
+    if (!manualMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !formRef.current?.contains(target)) {
+        setManualMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [manualMenuOpen]);
 
   const {
     clearImages,
@@ -68,33 +142,131 @@ export function CodexComposer({
     maxImageBytes,
   });
 
-  const hasContent = Boolean(message.trim()) || images.length > 0;
+  const hasContent =
+    Boolean(message.trim()) || images.length > 0 || selectedSkills.length > 0;
   const canSubmit = hasContent && !inputDisabled;
+
+  const closeSkillMenu = () => {
+    setManualMenuOpen(false);
+    if (triggerToken !== null) {
+      setDismissedTrigger(message);
+    }
+  };
+
+  const selectSkill = (skill: CodexSkillOption) => {
+    setSelectedSkills((current) =>
+      current.some((item) => item.path === skill.path)
+        ? current
+        : [...current, { name: skill.name, path: skill.path }],
+    );
+    if (isTriggerActive && triggerToken !== null) {
+      setMessage((current) =>
+        current.endsWith(triggerToken)
+          ? current.slice(0, current.length - triggerToken.length)
+          : current,
+      );
+    }
+    setManualMenuOpen(false);
+    setDismissedTrigger(null);
+    setHighlightedIndex(0);
+    textareaRef.current?.focus();
+  };
+
+  const removeSkill = (path: string) => {
+    setSelectedSkills((current) =>
+      current.filter((skill) => skill.path !== path),
+    );
+  };
+
+  const toggleSkillMenu = () => {
+    if (isSkillMenuOpen) {
+      closeSkillMenu();
+      return;
+    }
+    setDismissedTrigger(null);
+    setHighlightedIndex(0);
+    setManualMenuOpen(true);
+    textareaRef.current?.focus();
+  };
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!canSubmit) return;
     const submitted = message;
     const submittedImages = images;
+    const submittedSkills = selectedSkills;
     const steering = canSteer;
     setMessage("");
     clearImages();
+    setSelectedSkills([]);
+    setManualMenuOpen(false);
+    setDismissedTrigger(null);
     try {
       const sent = steering
-        ? await steerTurn(submitted, submittedImages)
-        : await sendMessage(submitted, submittedImages);
+        ? await steerTurn(submitted, submittedImages, submittedSkills)
+        : await sendMessage(submitted, submittedImages, submittedSkills);
       if (!sent) {
         setMessage((current) => (current === "" ? submitted : current));
         restoreImagesIfEmpty(submittedImages);
+        setSelectedSkills((current) =>
+          current.length === 0 ? submittedSkills : current,
+        );
       }
     } catch {
       setMessage((current) => (current === "" ? submitted : current));
       restoreImagesIfEmpty(submittedImages);
+      setSelectedSkills((current) =>
+        current.length === 0 ? submittedSkills : current,
+      );
+    }
+  };
+
+  const onFormKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (isSkillMenuOpen && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSkillMenu();
     }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (isSkillMenuOpen) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        if (filteredSkills.length > 0) {
+          setHighlightedIndex(
+            (current) => (current + 1) % filteredSkills.length,
+          );
+        }
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        if (filteredSkills.length > 0) {
+          setHighlightedIndex(
+            (current) =>
+              (current - 1 + filteredSkills.length) % filteredSkills.length,
+          );
+        }
+        return;
+      }
+      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+        const chosen = filteredSkills[activeIndex];
+        if (chosen) {
+          event.preventDefault();
+          selectSkill(chosen);
+          return;
+        }
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeSkillMenu();
+        return;
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void submit();
@@ -110,6 +282,7 @@ export function CodexComposer({
       className={joinClassNames(
         "codex-ui-composer",
         images.length > 0 ? "has-images" : undefined,
+        selectedSkills.length > 0 ? "has-skills" : undefined,
         canSteer ? "is-steering" : undefined,
         isDragging ? "is-dragging" : undefined,
         className,
@@ -118,8 +291,65 @@ export function CodexComposer({
       onDragLeave={onDragLeave}
       onDragOver={onDragOver}
       onDrop={onDrop}
+      onKeyDown={onFormKeyDown}
       onSubmit={(event) => void submit(event)}
+      ref={formRef}
     >
+      {isSkillMenuOpen ? (
+        <div
+          aria-label={labels.skillsMenuTitle ?? "Skills"}
+          className="codex-ui-skill-menu"
+          role="listbox"
+        >
+          <div className="codex-ui-skill-menu-header">
+            {labels.skillsMenuTitle ?? "Skills"}
+          </div>
+          {filteredSkills.length > 0 ? (
+            <div className="codex-ui-skill-menu-list">
+              {filteredSkills.map((skill, index) => {
+                const isActive = index === activeIndex;
+                const isSelected = selectedSkillPaths.has(skill.path);
+                const title = skill.displayName ?? skill.name;
+                const summary = skill.shortDescription ?? skill.description;
+                return (
+                  <button
+                    aria-selected={isActive}
+                    className={joinClassNames(
+                      "codex-ui-skill-option",
+                      isActive ? "is-active" : undefined,
+                      isSelected ? "is-selected" : undefined,
+                    )}
+                    key={skill.path}
+                    onClick={() => selectSkill(skill)}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setHighlightedIndex(index)}
+                    role="option"
+                    type="button"
+                  >
+                    <span className="codex-ui-skill-option-head">
+                      <span className="codex-ui-skill-option-title">
+                        {title}
+                      </span>
+                      <code className="codex-ui-skill-option-tag">
+                        ${skill.name}
+                      </code>
+                    </span>
+                    {summary ? (
+                      <span className="codex-ui-skill-option-desc">
+                        {summary}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="codex-ui-skill-menu-empty">
+              {labels.noMatchingSkills ?? "No matching skills"}
+            </div>
+          )}
+        </div>
+      ) : null}
       {isDragging ? (
         <output className="codex-ui-drop-overlay">
           <ImageIcon />
@@ -135,6 +365,28 @@ export function CodexComposer({
           ref={imageInput}
           type="file"
         />
+      ) : null}
+      {selectedSkills.length > 0 ? (
+        <div className="codex-ui-pending-skills">
+          {selectedSkills.map((skill) => (
+            <span className="codex-ui-pending-skill" key={skill.path}>
+              <span className="codex-ui-pending-skill-name">${skill.name}</span>
+              <button
+                aria-label={
+                  labels.removeSkill
+                    ? labels.removeSkill(skill.name)
+                    : `Remove $${skill.name}`
+                }
+                className="codex-ui-remove-skill"
+                disabled={inputDisabled}
+                onClick={() => removeSkill(skill.path)}
+                type="button"
+              >
+                <CloseIcon />
+              </button>
+            </span>
+          ))}
+        </div>
       ) : null}
       {images.length > 0 ? (
         <div className="codex-ui-pending-images">
@@ -171,14 +423,35 @@ export function CodexComposer({
             <ImageIcon />
           </button>
         ) : null}
+        {hasSkills ? (
+          <button
+            aria-expanded={isSkillMenuOpen}
+            aria-haspopup="listbox"
+            aria-label={labels.selectSkills ?? "Select skills"}
+            className={joinClassNames(
+              "codex-ui-attach-skill",
+              isSkillMenuOpen ? "is-open" : undefined,
+            )}
+            disabled={inputDisabled}
+            onClick={toggleSkillMenu}
+            type="button"
+          >
+            <SkillIcon />
+          </button>
+        ) : null}
         <textarea
           aria-label={labels.composerPlaceholder}
           disabled={inputDisabled}
           maxLength={maxLength}
-          onChange={(event) => setMessage(event.target.value)}
+          onChange={(event) => {
+            setMessage(event.target.value);
+            setDismissedTrigger(null);
+            setHighlightedIndex(0);
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           placeholder={placeholder}
+          ref={textareaRef}
           rows={1}
           value={message}
         />

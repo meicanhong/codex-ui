@@ -265,6 +265,27 @@
   margin-top: 8px;
 }
 
+.codex-ui-user-skill-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  border: 1px solid rgb(255 255 255 / 26%);
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: rgb(255 255 255 / 18%);
+  color: var(--codex-ui-on-accent);
+  font-family: var(
+    --codex-ui-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace
+  );
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
 .codex-ui-user-image,
 .codex-ui-generated-image {
   max-width: 100%;
@@ -1498,6 +1519,203 @@
 .codex-ui-attach-image-icon {
   width: 18px;
   height: 18px;
+}
+
+.codex-ui-attach-skill {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  margin-bottom: 5px;
+  flex: 0 0 auto;
+  cursor: pointer;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  padding: 0;
+  color: var(--codex-ui-muted);
+  background: transparent;
+  transition:
+    color 140ms var(--codex-ui-ease),
+    background 140ms var(--codex-ui-ease);
+}
+
+.codex-ui-attach-skill:hover:not(:disabled),
+.codex-ui-attach-skill.is-open {
+  color: var(--codex-ui-accent);
+  background: color-mix(in srgb, var(--codex-ui-accent) 12%, transparent);
+}
+
+.codex-ui-attach-skill:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.codex-ui-attach-skill-icon {
+  width: 17px;
+  height: 17px;
+}
+
+.codex-ui-pending-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 2px 0;
+}
+
+.codex-ui-pending-skill {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid color-mix(in srgb, var(--codex-ui-accent) 24%, transparent);
+  border-radius: 999px;
+  padding: 2px 4px 2px 9px;
+  color: var(--codex-ui-accent);
+  background: color-mix(
+    in srgb,
+    var(--codex-ui-accent) 10%,
+    var(--codex-ui-surface)
+  );
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.codex-ui-pending-skill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(
+    --codex-ui-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace
+  );
+}
+
+.codex-ui-remove-skill {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  cursor: pointer;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  transition: background 140ms var(--codex-ui-ease);
+}
+
+.codex-ui-remove-skill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--codex-ui-accent) 18%, transparent);
+}
+
+.codex-ui-remove-skill:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
+.codex-ui-skill-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  display: flex;
+  max-height: 240px;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--codex-ui-border);
+  border-radius: 12px;
+  background: var(--codex-ui-elevated);
+  box-shadow: var(--codex-ui-shadow-md);
+}
+
+.codex-ui-skill-menu-header {
+  border-bottom: 1px solid var(--codex-ui-border);
+  padding: 7px 12px 6px;
+  color: var(--codex-ui-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.codex-ui-skill-menu-list {
+  display: grid;
+  gap: 2px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.codex-ui-skill-option {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  cursor: pointer;
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  text-align: left;
+  color: var(--codex-ui-text);
+  background: transparent;
+  transition: background 120ms var(--codex-ui-ease);
+}
+
+.codex-ui-skill-option:hover,
+.codex-ui-skill-option.is-active {
+  background: color-mix(in srgb, var(--codex-ui-accent) 12%, transparent);
+}
+
+.codex-ui-skill-option-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.codex-ui-skill-option-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.codex-ui-skill-option-tag {
+  flex: 0 0 auto;
+  border-radius: 5px;
+  padding: 1px 5px;
+  color: var(--codex-ui-accent);
+  background: color-mix(in srgb, var(--codex-ui-accent) 10%, transparent);
+  font-family: var(
+    --codex-ui-mono,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace
+  );
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.codex-ui-skill-option-desc {
+  overflow: hidden;
+  color: var(--codex-ui-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codex-ui-skill-menu-empty {
+  padding: 14px 12px;
+  color: var(--codex-ui-muted);
+  font-size: 12.5px;
+  text-align: center;
 }
 
 .codex-ui-composer:focus-within {

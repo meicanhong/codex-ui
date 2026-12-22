@@ -61,6 +61,10 @@ export type CodexUiLabels = {
   dropImagesHint?: string;
   closePreview?: string;
   openPreview?: string;
+  selectSkills?: string;
+  skillsMenuTitle?: string;
+  noMatchingSkills?: string;
+  removeSkill?: (name: string) => string;
 };
 
 export const defaultCodexUiLabels: CodexUiLabels = {
@@ -130,6 +134,10 @@ export const defaultCodexUiLabels: CodexUiLabels = {
   dropImagesHint: "Drop images to attach",
   closePreview: "Close image preview",
   openPreview: "View full image",
+  selectSkills: "Select skills",
+  skillsMenuTitle: "Skills",
+  noMatchingSkills: "No matching skills",
+  removeSkill: (name) => `Remove $${name}`,
 };
 
 export type CodexSessionLabels = {
@@ -239,6 +247,10 @@ export const zhCNCodexLabels: {
     dropImagesHint: "松开以添加图片",
     closePreview: "关闭图片预览",
     openPreview: "查看大图",
+    selectSkills: "选择技能",
+    skillsMenuTitle: "可用技能",
+    noMatchingSkills: "没有匹配的技能",
+    removeSkill: (name) => `移除 $${name}`,
   },
   session: {
     newSession: "新建会话",

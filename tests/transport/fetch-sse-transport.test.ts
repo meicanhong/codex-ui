@@ -918,4 +918,107 @@ describe("createFetchSseCodexTransport", () => {
       },
     ]);
   });
+
+  it("flattens 0.179.0 grouped skills/list responses, skips disabled items, deduplicates by path, and serializes skills on startTurn", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            {
+              cwd: "/workspace/a",
+              skills: [
+                {
+                  name: "asr-debug",
+                  description: "Debug ASR transcripts",
+                  path: "/skills/asr-debug/SKILL.md",
+                  scope: "repo",
+                  enabled: true,
+                  pluginId: null,
+                  interface: {
+                    displayName: "ASR Debugger",
+                    shortDescription: "Inspect ASR pipeline",
+                    defaultPrompt: "Inspect the latest ASR session",
+                  },
+                },
+                {
+                  name: "disabled-skill",
+                  description: "Should be skipped",
+                  path: "/skills/disabled/SKILL.md",
+                  scope: "repo",
+                  enabled: false,
+                },
+              ],
+            },
+            {
+              cwd: "/workspace/b",
+              skills: [
+                {
+                  name: "asr-debug",
+                  description: "Duplicate path should be deduplicated",
+                  path: "/skills/asr-debug/SKILL.md",
+                  enabled: true,
+                },
+                {
+                  name: "git-audit",
+                  description: "Audit git history",
+                  path: "/skills/git-audit/SKILL.md",
+                  scope: "user",
+                  enabled: true,
+                  interface: {
+                    display_name: "Git Audit",
+                    short_description: "Check recent commits",
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(sseResponse([]));
+
+    const transport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      skillsUrl: "/skills",
+      fetch: fetchMock,
+    });
+
+    const skills = await transport.listSkills?.();
+    expect(skills).toHaveLength(2);
+    expect(skills?.[0]).toMatchObject({
+      name: "asr-debug",
+      path: "/skills/asr-debug/SKILL.md",
+      displayName: "ASR Debugger",
+      shortDescription: "Inspect ASR pipeline",
+      defaultPrompt: "Inspect the latest ASR session",
+      scope: "repo",
+      enabled: true,
+    });
+    expect(skills?.[1]).toMatchObject({
+      name: "git-audit",
+      path: "/skills/git-audit/SKILL.md",
+      displayName: "Git Audit",
+      shortDescription: "Check recent commits",
+      scope: "user",
+      enabled: true,
+    });
+
+    await collectTurn(
+      transport.startTurn({
+        conversationId: "conv-skills",
+        threadId: null,
+        message: "check logs",
+        skills: [{ name: "asr-debug", path: "/skills/asr-debug/SKILL.md" }],
+      }),
+    );
+
+    const turnInit = fetchMock.mock.calls[1]?.[1];
+    expect(JSON.parse(String(turnInit?.body))).toEqual({
+      conversation_id: "conv-skills",
+      message: "check logs",
+      skills: [{ name: "asr-debug", path: "/skills/asr-debug/SKILL.md" }],
+      protocol_version: 2,
+    });
+  });
 });

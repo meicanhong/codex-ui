@@ -25,6 +25,7 @@ import {
 import {
   type CodexImageInput,
   type CodexRuntimeStatus,
+  type CodexSkillInput,
   type CodexTransport,
   type CodexTransportCapabilities,
   CodexTransportError,
@@ -75,10 +76,12 @@ export type CodexThreadActions = {
   sendMessage: (
     message: string,
     images?: readonly CodexImageInput[],
+    skills?: readonly CodexSkillInput[],
   ) => Promise<boolean>;
   steerTurn: (
     message: string,
     images?: readonly CodexImageInput[],
+    skills?: readonly CodexSkillInput[],
   ) => Promise<boolean>;
   stop: () => Promise<void>;
   loadThread: (thread: string | CodexThreadReference) => Promise<boolean>;
@@ -414,9 +417,15 @@ export function CodexThreadProvider({
   }, [initialConversationId, resumeBackgroundTurn]);
 
   const sendMessage = useCallback(
-    async (rawMessage: string, images: readonly CodexImageInput[] = []) => {
+    async (
+      rawMessage: string,
+      images: readonly CodexImageInput[] = [],
+      selectedSkills: readonly CodexSkillInput[] = [],
+    ) => {
       const message = rawMessage.trim();
-      if (!message && images.length === 0) return true;
+      if (!message && images.length === 0 && selectedSkills.length === 0) {
+        return true;
+      }
       if (abortRef.current) {
         throw new Error("codex_turn_already_running");
       }
@@ -445,6 +454,7 @@ export function CodexThreadProvider({
         threadId,
         message,
         ...(images.length ? { images } : {}),
+        ...(selectedSkills.length ? { skills: selectedSkills } : {}),
       };
 
       return runTurnStream({
@@ -489,9 +499,15 @@ export function CodexThreadProvider({
   );
 
   const steerTurn = useCallback(
-    async (rawMessage: string, images: readonly CodexImageInput[] = []) => {
+    async (
+      rawMessage: string,
+      images: readonly CodexImageInput[] = [],
+      selectedSkills: readonly CodexSkillInput[] = [],
+    ) => {
       const message = rawMessage.trim();
-      if (!message && images.length === 0) return true;
+      if (!message && images.length === 0 && selectedSkills.length === 0) {
+        return true;
+      }
       if (
         transport.capabilities.steer !== true ||
         typeof transport.steerTurn !== "function"
@@ -509,6 +525,13 @@ export function CodexThreadProvider({
       const input: CodexUserInput[] = [];
       if (message) {
         input.push({ type: "text", text: message, text_elements: [] });
+      }
+      for (const skill of selectedSkills) {
+        input.push({
+          type: "skill",
+          name: skill.name,
+          path: skill.path,
+        });
       }
       for (const image of images) {
         input.push({

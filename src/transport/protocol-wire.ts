@@ -67,6 +67,14 @@ export function defaultSerializeStartTurn(
           })),
         }
       : {}),
+    ...(request.skills?.length
+      ? {
+          skills: request.skills.map((skill) => ({
+            name: skill.name,
+            path: skill.path,
+          })),
+        }
+      : {}),
     protocol_version: 2,
     ...(request.clientTurnId ? { client_turn_id: request.clientTurnId } : {}),
   };
@@ -223,28 +231,61 @@ export function parseDefaultSkills(value: CodexJsonObject): CodexSkillOption[] {
       value,
     );
   }
-  const skills: CodexSkillOption[] = [];
+  const flattened: CodexJsonObject[] = [];
   for (const entry of rawSkills) {
-    const skill = asObject(entry);
-    const name = skill ? readObjectString(skill, "name") : null;
-    const path = skill ? readObjectString(skill, "path") : null;
-    if (!skill || !name || !path) continue;
+    const entryObj = asObject(entry);
+    if (!entryObj) continue;
+    if (Array.isArray(entryObj.skills)) {
+      for (const nested of entryObj.skills) {
+        const nestedObj = asObject(nested);
+        if (nestedObj) flattened.push(nestedObj);
+      }
+      continue;
+    }
+    flattened.push(entryObj);
+  }
+
+  const seenPaths = new Set<string>();
+  const skills: CodexSkillOption[] = [];
+  for (const skill of flattened) {
+    const name = readObjectString(skill, "name");
+    const path = readObjectString(skill, "path");
+    if (!name || !path) continue;
+    const enabled = readObjectBoolean(skill, "enabled");
+    if (enabled === false) continue;
+    if (seenPaths.has(path)) continue;
+    seenPaths.add(path);
+
+    const skillInterface = asObject(skill.interface);
+    const displayName =
+      (skillInterface
+        ? readObjectString(skillInterface, "displayName", "display_name")
+        : null) ?? readObjectString(skill, "displayName", "display_name");
+    const shortDescription =
+      (skillInterface
+        ? readObjectString(
+            skillInterface,
+            "shortDescription",
+            "short_description",
+          )
+        : null) ??
+      readObjectString(skill, "shortDescription", "short_description");
+    const defaultPrompt =
+      (skillInterface
+        ? readObjectString(skillInterface, "defaultPrompt", "default_prompt")
+        : null) ?? readObjectString(skill, "defaultPrompt", "default_prompt");
     const description = readObjectString(skill, "description") ?? "";
     const scope = readObjectString(skill, "scope");
-    const enabled = readObjectBoolean(skill, "enabled");
-    const shortDescription = readObjectString(
-      skill,
-      "shortDescription",
-      "short_description",
-    );
     const pluginId = readObjectString(skill, "pluginId", "plugin_id");
     skills.push({
       name,
       description,
       path,
+      ...(displayName !== null ? { displayName } : {}),
       ...(scope !== null ? { scope } : {}),
       ...(enabled !== null ? { enabled } : {}),
       ...(shortDescription !== null ? { shortDescription } : {}),
+      ...(defaultPrompt !== null ? { defaultPrompt } : {}),
       ...(pluginId !== null ? { pluginId } : {}),
       raw: skill,
     });

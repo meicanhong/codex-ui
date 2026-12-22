@@ -67,9 +67,11 @@ export type CodexSkillOption = {
   name: string;
   description: string;
   path: string;
+  displayName?: string;
   scope?: string;
   enabled?: boolean;
   shortDescription?: string;
+  defaultPrompt?: string;
   pluginId?: string | null;
   raw?: CodexJsonObject;
 };
