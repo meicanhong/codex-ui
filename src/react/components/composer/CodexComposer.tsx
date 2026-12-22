@@ -411,81 +411,86 @@ export function CodexComposer({
           {imageError}
         </div>
       ) : null}
-      <div className="codex-ui-composer-row">
-        {imageInputEnabled ? (
-          <button
-            aria-label={labels.attachImages}
-            className="codex-ui-attach-image"
-            disabled={inputDisabled || images.length >= maxImages}
-            onClick={() => imageInput.current?.click()}
-            type="button"
-          >
-            <ImageIcon />
-          </button>
-        ) : null}
-        {hasSkills ? (
-          <button
-            aria-expanded={isSkillMenuOpen}
-            aria-haspopup="listbox"
-            aria-label={labels.selectSkills ?? "Select skills"}
-            className={joinClassNames(
-              "codex-ui-attach-skill",
-              isSkillMenuOpen ? "is-open" : undefined,
-            )}
-            disabled={inputDisabled}
-            onClick={toggleSkillMenu}
-            type="button"
-          >
-            <SkillIcon />
-          </button>
-        ) : null}
-        <textarea
-          aria-label={labels.composerPlaceholder}
-          disabled={inputDisabled}
-          maxLength={maxLength}
-          onChange={(event) => {
-            setMessage(event.target.value);
-            setDismissedTrigger(null);
-            setHighlightedIndex(0);
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-          placeholder={placeholder}
-          ref={textareaRef}
-          rows={1}
-          value={message}
-        />
-        {running ? (
-          <>
-            {canSteer ? (
-              <button
-                aria-label={labels.steerSend ?? labels.send}
-                className="codex-ui-composer-action codex-ui-send codex-ui-steer"
-                disabled={!canSubmit}
-                type="submit"
-              >
-                <ArrowIcon />
-              </button>
-            ) : null}
+      <textarea
+        aria-label={labels.composerPlaceholder}
+        className="codex-ui-composer-input"
+        disabled={inputDisabled}
+        maxLength={maxLength}
+        onChange={(event) => {
+          setMessage(event.target.value);
+          setDismissedTrigger(null);
+          setHighlightedIndex(0);
+        }}
+        onKeyDown={onKeyDown}
+        onPaste={onPaste}
+        placeholder={placeholder}
+        ref={textareaRef}
+        rows={2}
+        value={message}
+      />
+      <div className="codex-ui-composer-dock">
+        <div className="codex-ui-composer-dock-left">
+          {imageInputEnabled ? (
             <button
-              aria-label={labels.stop}
-              className="codex-ui-composer-action codex-ui-stop"
-              onClick={() => void stop()}
+              aria-label={labels.attachImages}
+              className="codex-ui-attach-image"
+              disabled={inputDisabled || images.length >= maxImages}
+              onClick={() => imageInput.current?.click()}
               type="button"
             >
-              <span aria-hidden="true" />
+              <ImageIcon />
             </button>
-          </>
-        ) : (
-          <button
-            aria-label={labels.send}
-            className="codex-ui-composer-action codex-ui-send"
-            disabled={!canSubmit}
-            type="submit"
-          >
-            <ArrowIcon />
-          </button>
-        )}
+          ) : null}
+          {hasSkills ? (
+            <button
+              aria-expanded={isSkillMenuOpen}
+              aria-haspopup="listbox"
+              aria-label={labels.selectSkills ?? "Select skills"}
+              className={joinClassNames(
+                "codex-ui-attach-skill",
+                isSkillMenuOpen ? "is-open" : undefined,
+              )}
+              disabled={inputDisabled}
+              onClick={toggleSkillMenu}
+              type="button"
+            >
+              <SkillIcon />
+            </button>
+          ) : null}
+        </div>
+        <div className="codex-ui-composer-dock-right">
+          {running ? (
+            <>
+              {canSteer ? (
+                <button
+                  aria-label={labels.steerSend ?? labels.send}
+                  className="codex-ui-composer-action codex-ui-send codex-ui-steer"
+                  disabled={!canSubmit}
+                  type="submit"
+                >
+                  <ArrowIcon />
+                </button>
+              ) : null}
+              <button
+                aria-label={labels.stop}
+                className="codex-ui-composer-action codex-ui-stop"
+                onClick={() => void stop()}
+                type="button"
+              >
+                <span aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <button
+              aria-label={labels.send}
+              className="codex-ui-composer-action codex-ui-send"
+              disabled={!canSubmit}
+              type="submit"
+            >
+              <ArrowIcon />
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );

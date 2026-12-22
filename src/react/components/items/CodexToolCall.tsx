@@ -4,6 +4,7 @@ import { useCodexUiConfig } from "../../context/ui-config-context.js";
 import {
   type CodexToolPresentation,
   type CodexUiLabels,
+  defaultToolPresentation,
   formatStepDuration,
   isRenderableImageSource,
   joinClassNames,
@@ -31,7 +32,10 @@ export function CodexToolCall({
     labels: labelOverrides,
     renderImage: renderImageOverride,
   });
-  const presentation = config.getToolPresentation(itemState);
+  const presentation =
+    config.getToolPresentation === defaultToolPresentation
+      ? defaultToolPresentation(itemState, config.labels)
+      : config.getToolPresentation(itemState);
   if (!presentation) return null;
   const item = itemState.item;
   const itemError = getItemError(itemState);

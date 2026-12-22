@@ -16,6 +16,7 @@ import {
   type CodexMarkdownTone,
   type CodexToolPresentation,
   type CodexUiLabels,
+  defaultToolPresentation,
   formatDuration,
   getTurnDuration,
   isRenderableImageSource,
@@ -348,7 +349,10 @@ function getActiveProcessLabel(
   for (let i = process.length - 1; i >= 0; i -= 1) {
     const entry = process[i];
     if (!entry || entry.lifecycle !== "started") continue;
-    const presentation = config.getToolPresentation(entry);
+    const presentation =
+      config.getToolPresentation === defaultToolPresentation
+        ? defaultToolPresentation(entry, config.labels)
+        : config.getToolPresentation(entry);
     if (presentation?.label) return presentation.label;
   }
   return null;

@@ -1,3 +1,34 @@
+export type CodexToolActionLabels = {
+  commandRunning?: string;
+  commandCompleted?: string;
+  commandFailed?: string;
+  commandDeclined?: string;
+  fileChangeRunning?: string;
+  fileChangeCompleted?: string;
+  fileChangeFailed?: string;
+  fileChangeDeclined?: string;
+  mcpRunning?: (server: string) => string;
+  mcpCompleted?: (server: string) => string;
+  mcpFailed?: (server: string) => string;
+  dynamicToolRunning?: (tool: string) => string;
+  dynamicToolCompleted?: (tool: string) => string;
+  dynamicToolFailed?: (tool: string) => string;
+  functionCallOutput?: (name: string) => string;
+  collabAgentRunning?: string;
+  collabAgentCompleted?: string;
+  collabAgentFailed?: string;
+  subAgentActivity?: string;
+  webSearchRunning?: string;
+  webSearchCompleted?: string;
+  imageView?: string;
+  imageGenerationRunning?: string;
+  imageGenerationCompleted?: string;
+  sleep?: (duration: string) => string;
+  enteredReviewMode?: string;
+  exitedReviewMode?: string;
+  contextCompaction?: string;
+};
+
 export type CodexUiLabels = {
   emptyTitle: string;
   emptyDescription: string;
@@ -65,6 +96,7 @@ export type CodexUiLabels = {
   skillsMenuTitle?: string;
   noMatchingSkills?: string;
   removeSkill?: (name: string) => string;
+  toolActions?: CodexToolActionLabels;
 };
 
 export const defaultCodexUiLabels: CodexUiLabels = {
@@ -251,6 +283,35 @@ export const zhCNCodexLabels: {
     skillsMenuTitle: "可用技能",
     noMatchingSkills: "没有匹配的技能",
     removeSkill: (name) => `移除 $${name}`,
+    toolActions: {
+      commandRunning: "正在执行命令",
+      commandCompleted: "已执行命令",
+      commandFailed: "命令执行失败",
+      commandDeclined: "已拒绝执行命令",
+      fileChangeRunning: "正在编辑文件",
+      fileChangeCompleted: "已编辑文件",
+      fileChangeFailed: "文件编辑失败",
+      fileChangeDeclined: "已拒绝编辑文件",
+      mcpRunning: (server) => `正在调用 ${server}`,
+      mcpCompleted: (server) => `已调用 ${server}`,
+      mcpFailed: (server) => `${server} 调用失败`,
+      dynamicToolRunning: (tool) => `正在调用 ${tool}`,
+      dynamicToolCompleted: (tool) => `已调用 ${tool}`,
+      dynamicToolFailed: (tool) => `${tool} 调用失败`,
+      collabAgentRunning: "正在协同代理",
+      collabAgentCompleted: "已完成代理协同",
+      collabAgentFailed: "代理协同失败",
+      subAgentActivity: "子代理活动",
+      webSearchRunning: "正在搜索网页",
+      webSearchCompleted: "已搜索网页",
+      imageView: "已查看图片",
+      imageGenerationRunning: "正在生成图片",
+      imageGenerationCompleted: "已生成图片",
+      sleep: (duration) => `已等待 ${duration}`,
+      enteredReviewMode: "已进入审查模式",
+      exitedReviewMode: "已退出审查模式",
+      contextCompaction: "已压缩上下文",
+    },
   },
   session: {
     newSession: "新建会话",

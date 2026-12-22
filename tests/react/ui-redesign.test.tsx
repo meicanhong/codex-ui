@@ -20,6 +20,7 @@ import {
   CodexSessionProvider,
   CodexThreadProvider,
   CodexThreadView,
+  zhCNCodexLabels,
 } from "../../src/react/index.js";
 import type {
   CodexSession,
@@ -338,5 +339,106 @@ describe("Codex UI redesign", () => {
     await waitFor(() => {
       expect(createSession).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("renders Chinese tool action labels when zhCNCodexLabels is supplied", () => {
+    const state = replayCodexEvents(
+      [
+        event(1, "turn/started", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-1",
+            status: "inProgress",
+            items: [],
+            startedAt: 100,
+          },
+        }),
+        event(2, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "commandExecution",
+            id: "cmd-1",
+            command: "git status",
+            cwd: "/workspace",
+            processId: null,
+            source: "agent",
+            status: "completed",
+            commandActions: [],
+            aggregatedOutput: "clean",
+            exitCode: 0,
+            durationMs: 42,
+          },
+        }),
+        event(3, "turn/completed", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-1",
+            status: "completed",
+            startedAt: 100,
+            completedAt: 1200,
+            durationMs: 1100,
+            items: [
+              {
+                type: "agentMessage",
+                id: "ans-1",
+                text: "已完成检查。",
+                phase: "final_answer",
+                memoryCitation: null,
+              },
+            ],
+          },
+        }),
+      ],
+      createCodexThreadState(),
+    );
+
+    render(<CodexThreadView labels={zhCNCodexLabels.ui} state={state} />);
+    expect(screen.getByText("已执行命令")).toBeTruthy();
+    expect(screen.queryByText("Ran a command")).toBeNull();
+  });
+
+  it("renders two-tier CodexComposer layout with input above dock toolbar", async () => {
+    const transport = createTransport({
+      capabilities: {
+        interrupt: true,
+        loadThread: true,
+        approvals: true,
+        serverRequests: true,
+        imageInput: true,
+        skills: true,
+      },
+      listSkills: vi.fn().mockResolvedValue([
+        {
+          name: "starrocks",
+          description: "Analyze StarRocks query profiles",
+          path: "/skills/starrocks/SKILL.md",
+          enabled: true,
+        },
+      ]),
+    });
+
+    const { container } = render(
+      <CodexThreadProvider transport={transport}>
+        <CodexComposer />
+      </CodexThreadProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Select skills" }),
+      ).toBeTruthy();
+    });
+
+    const input = container.querySelector("textarea.codex-ui-composer-input");
+    const dock = container.querySelector(".codex-ui-composer-dock");
+    const dockLeft = dock?.querySelector(".codex-ui-composer-dock-left");
+    const dockRight = dock?.querySelector(".codex-ui-composer-dock-right");
+
+    expect(input).toBeTruthy();
+    expect(dock).toBeTruthy();
+    expect(dockLeft?.querySelector(".codex-ui-attach-image")).toBeTruthy();
+    expect(dockLeft?.querySelector(".codex-ui-attach-skill")).toBeTruthy();
+    expect(dockRight?.querySelector(".codex-ui-send")).toBeTruthy();
   });
 });

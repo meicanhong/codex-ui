@@ -4,8 +4,11 @@ import type {
   CodexTurnState,
 } from "../core/index.js";
 
+import type { CodexUiLabels } from "./i18n/labels.js";
+
 export {
   type CodexSessionLabels,
+  type CodexToolActionLabels,
   type CodexUiLabels,
   defaultCodexSessionLabels,
   defaultCodexUiLabels,
@@ -21,90 +24,116 @@ export type CodexToolPresentation = {
 
 export function defaultToolPresentation(
   itemState: CodexItemState,
+  labels?: Partial<CodexUiLabels>,
 ): CodexToolPresentation | null {
   const item = itemState.item;
   const done = itemState.lifecycle === "completed";
+  const actions = labels?.toolActions;
   switch (item.type) {
     case "commandExecution":
       return {
         label:
           item.status === "failed"
-            ? "Command failed"
+            ? (actions?.commandFailed ?? "Command failed")
             : item.status === "declined"
-              ? "Command declined"
+              ? (actions?.commandDeclined ?? "Command declined")
               : done
-                ? "Ran a command"
-                : "Running a command",
+                ? (actions?.commandCompleted ?? "Ran a command")
+                : (actions?.commandRunning ?? "Running a command"),
         detail: summarizeCommand(item.command),
       };
     case "fileChange":
       return {
         label:
           item.status === "failed"
-            ? "File change failed"
+            ? (actions?.fileChangeFailed ?? "File change failed")
             : item.status === "declined"
-              ? "File change declined"
+              ? (actions?.fileChangeDeclined ?? "File change declined")
               : done
-                ? "Edited files"
-                : "Editing files",
+                ? (actions?.fileChangeCompleted ?? "Edited files")
+                : (actions?.fileChangeRunning ?? "Editing files"),
         detail: summarizeFilePaths(item.changes.map((change) => change.path)),
       };
     case "mcpToolCall":
       return {
         label:
           item.status === "failed"
-            ? `${item.server} failed`
+            ? (actions?.mcpFailed?.(item.server) ?? `${item.server} failed`)
             : done
-              ? `Used ${item.server}`
-              : `Using ${item.server}`,
+              ? (actions?.mcpCompleted?.(item.server) ?? `Used ${item.server}`)
+              : (actions?.mcpRunning?.(item.server) ?? `Using ${item.server}`),
         detail: item.tool,
       };
     case "dynamicToolCall":
       return {
         label:
           item.status === "failed"
-            ? `${item.tool} failed`
+            ? (actions?.dynamicToolFailed?.(item.tool) ?? `${item.tool} failed`)
             : done
-              ? `Used ${item.tool}`
-              : `Using ${item.tool}`,
+              ? (actions?.dynamicToolCompleted?.(item.tool) ??
+                `Used ${item.tool}`)
+              : (actions?.dynamicToolRunning?.(item.tool) ??
+                `Using ${item.tool}`),
         detail: item.namespace,
       };
     case "functionCallOutput":
       return {
-        label: `Output from ${item.name}`,
+        label:
+          actions?.functionCallOutput?.(item.name) ??
+          `Output from ${item.name}`,
         detail: item.namespace ?? null,
       };
     case "collabAgentToolCall":
       return {
         label:
           item.status === "failed"
-            ? "Agent coordination failed"
+            ? (actions?.collabAgentFailed ?? "Agent coordination failed")
             : done
-              ? "Coordinated agents"
-              : "Coordinating agents",
+              ? (actions?.collabAgentCompleted ?? "Coordinated agents")
+              : (actions?.collabAgentRunning ?? "Coordinating agents"),
         detail: item.tool,
       };
     case "subAgentActivity":
-      return { label: "Updated a sub-agent", detail: item.agentPath };
+      return {
+        label: actions?.subAgentActivity ?? "Updated a sub-agent",
+        detail: item.agentPath,
+      };
     case "webSearch":
       return {
-        label: done ? "Searched the web" : "Searching the web",
+        label: done
+          ? (actions?.webSearchCompleted ?? "Searched the web")
+          : (actions?.webSearchRunning ?? "Searching the web"),
         detail: item.query,
       };
     case "imageView":
-      return { label: "Viewed an image", detail: item.path };
+      return {
+        label: actions?.imageView ?? "Viewed an image",
+        detail: item.path,
+      };
     case "imageGeneration":
-      return { label: done ? "Generated an image" : "Generating an image" };
-    case "sleep":
-      return { label: `Waited ${formatDuration(item.durationMs)}` };
+      return {
+        label: done
+          ? (actions?.imageGenerationCompleted ?? "Generated an image")
+          : (actions?.imageGenerationRunning ?? "Generating an image"),
+      };
+    case "sleep": {
+      const duration = formatDuration(item.durationMs);
+      return {
+        label: actions?.sleep?.(duration) ?? `Waited ${duration}`,
+      };
+    }
     case "enteredReviewMode":
-      return { label: "Entered review mode" };
+      return { label: actions?.enteredReviewMode ?? "Entered review mode" };
     case "exitedReviewMode":
-      return { label: "Exited review mode" };
+      return { label: actions?.exitedReviewMode ?? "Exited review mode" };
     case "contextCompaction":
-      return { label: "Compacted context" };
+      return { label: actions?.contextCompaction ?? "Compacted context" };
     case "unknown":
-      return { label: `Received ${item.originalType}` };
+      return {
+        label:
+          labels?.unknownItem?.(item.originalType) ??
+          `Received ${item.originalType}`,
+      };
     default:
       return null;
   }
