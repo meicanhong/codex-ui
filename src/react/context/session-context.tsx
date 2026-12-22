@@ -93,7 +93,7 @@ export function CodexSessionProvider({
 
   const activate = useCallback(
     async (session: CodexSession) => {
-      if (thread.running) {
+      if (thread.running && thread.capabilities.backgroundTurns !== true) {
         reportError(
           new CodexTransportError(
             "codex_session_switch_while_running",
@@ -118,7 +118,7 @@ export function CodexSessionProvider({
 
   const createSession = useCallback(
     async (title?: string) => {
-      if (thread.running) {
+      if (thread.running && thread.capabilities.backgroundTurns !== true) {
         reportError(
           new CodexTransportError(
             "codex_session_create_while_running",
@@ -142,7 +142,14 @@ export function CodexSessionProvider({
         },
       );
     },
-    [activate, reportError, thread.running, transport, updateSessions],
+    [
+      activate,
+      reportError,
+      thread.capabilities.backgroundTurns,
+      thread.running,
+      transport,
+      updateSessions,
+    ],
   );
 
   const refreshSessions = useCallback(async () => {

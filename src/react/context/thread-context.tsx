@@ -359,6 +359,8 @@ export function CodexThreadProvider({
     }
   }, [autoRefreshStatus, refreshCatalog, refreshStatus]);
 
+  const didAutoResumeRef = useRef(false);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -368,6 +370,42 @@ export function CodexThreadProvider({
       abortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      didAutoResumeRef.current ||
+      !initialConversationId ||
+      transport.capabilities.backgroundTurns !== true
+    ) {
+      return;
+    }
+    didAutoResumeRef.current = true;
+    if (!abortRef.current && !loadActiveRef.current) {
+      void resumeBackgroundTurn(initialConversationId, loadEpochRef.current);
+    }
+  }, [
+    initialConversationId,
+    resumeBackgroundTurn,
+    transport.capabilities.backgroundTurns,
+  ]);
+
+  useEffect(() => {
+    if (
+      transport.capabilities.backgroundTurns !== true ||
+      typeof window === "undefined"
+    ) {
+      return;
+    }
+    const handleOnline = () => {
+      const conversationId = conversationIdRef.current;
+      if (!conversationId || abortRef.current || loadActiveRef.current) return;
+      void resumeBackgroundTurn(conversationId, loadEpochRef.current);
+    };
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [resumeBackgroundTurn, transport.capabilities.backgroundTurns]);
 
   useEffect(() => {
     if (initialConversationId) {
@@ -495,6 +533,19 @@ export function CodexThreadProvider({
     [reportError, store, transport],
   );
 
+  const detachActiveStream = useCallback(() => {
+    const controller = abortRef.current;
+    if (!controller) return;
+    abortRef.current = null;
+    backgroundTurnIdRef.current = null;
+    activeTurnIdRef.current = null;
+    controller.abort();
+    if (mountedRef.current) {
+      setActiveTurnId(null);
+      setRunning(false);
+    }
+  }, []);
+
   const stop = useCallback(async () => {
     const controller = abortRef.current;
     if (!controller) return;
@@ -558,13 +609,20 @@ export function CodexThreadProvider({
   const loadThread = useCallback(
     async (thread: string | CodexThreadReference) => {
       if (abortRef.current) {
-        reportError(
-          new CodexTransportError(
-            "codex_thread_load_while_running",
-            "Cannot load a thread while a turn is running",
-          ),
-        );
-        return false;
+        if (
+          transport.capabilities.backgroundTurns === true &&
+          backgroundTurnIdRef.current !== null
+        ) {
+          detachActiveStream();
+        } else {
+          reportError(
+            new CodexTransportError(
+              "codex_thread_load_while_running",
+              "Cannot load a thread while a turn is running",
+            ),
+          );
+          return false;
+        }
       }
       const reference =
         typeof thread === "string"
@@ -598,19 +656,35 @@ export function CodexThreadProvider({
         }
       }
     },
-    [dispatch, reportError, resumeBackgroundTurn, transport],
+    [
+      detachActiveStream,
+      dispatch,
+      reportError,
+      resumeBackgroundTurn,
+      transport,
+    ],
   );
 
   const resetThread = useCallback(
     (thread: CodexThreadReference | null = null) => {
-      if (abortRef.current || loadActiveRef.current) return false;
+      if (loadActiveRef.current) return false;
+      if (abortRef.current) {
+        if (
+          transport.capabilities.backgroundTurns === true &&
+          backgroundTurnIdRef.current !== null
+        ) {
+          detachActiveStream();
+        } else {
+          return false;
+        }
+      }
       loadEpochRef.current += 1;
       conversationIdRef.current = thread?.conversationId ?? null;
       dispatch({ kind: "resetThread", threadId: thread?.threadId ?? null });
       setError(null);
       return true;
     },
-    [dispatch],
+    [detachActiveStream, dispatch, transport.capabilities.backgroundTurns],
   );
 
   const respondToApproval = useCallback(

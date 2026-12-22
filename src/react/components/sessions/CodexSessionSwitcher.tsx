@@ -31,6 +31,8 @@ export function CodexSessionSwitcher({
   const [actionsId, setActionsId] = useState<string | null>(null);
   const active = controller.sessions.filter((session) => !session.archived);
   const archived = controller.sessions.filter((session) => session.archived);
+  const switchBlocked =
+    thread.running && thread.capabilities.backgroundTurns !== true;
 
   const closeDrawer = () => {
     setOpen(false);
@@ -101,7 +103,7 @@ export function CodexSessionSwitcher({
             <div className="codex-ui-session-drawer-body">
               <button
                 className="codex-ui-session-new"
-                disabled={controller.mutating || thread.running}
+                disabled={controller.mutating || switchBlocked}
                 onClick={() =>
                   void controller.createSession().then((created) => {
                     if (created) closeDrawer();
@@ -112,7 +114,7 @@ export function CodexSessionSwitcher({
                 <SessionIcon name="compose" />
                 {labels.newSession}
               </button>
-              {thread.running ? (
+              {switchBlocked ? (
                 <p className="codex-ui-session-notice">{labels.busy}</p>
               ) : null}
               {controller.error ? (
