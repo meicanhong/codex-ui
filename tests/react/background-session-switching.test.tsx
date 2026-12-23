@@ -370,4 +370,135 @@ describe("Background turn multi-session switching and auto-reconnect", () => {
       streamReconnect.finish();
     });
   });
+
+  it("scopes afterSequence strictly to the same background turnId and never leaks history stream sequence", async () => {
+    const stream1 = createDeferredStream();
+    const stream2 = createDeferredStream();
+    let subCalls = 0;
+
+    const subscribeBackgroundTurn = vi
+      .fn()
+      .mockImplementation(async (_req, options) => {
+        subCalls += 1;
+        return (subCalls === 1 ? stream1 : stream2).makeIterable(
+          options?.signal,
+        );
+      });
+
+    const transport: CodexTransport = {
+      capabilities: {
+        interrupt: true,
+        loadThread: true,
+        approvals: false,
+        serverRequests: false,
+        backgroundTurns: true,
+      },
+      getStatus: vi.fn().mockResolvedValue({
+        state: "ready",
+        runtimeReady: true,
+        turnsEnabled: true,
+        toolsEnabled: true,
+        errorCode: null,
+        raw: {},
+      }),
+      startTurn: vi.fn(),
+      startBackgroundTurn: vi.fn(),
+      findActiveBackgroundTurn: vi.fn().mockResolvedValue({
+        turnId: "bg-turn-fresh",
+        status: "running",
+        lastSequence: 0,
+      }),
+      subscribeBackgroundTurn,
+      interruptBackgroundTurn: vi.fn(),
+      interruptTurn: vi.fn(),
+      loadThread: vi.fn().mockResolvedValue([
+        makeEnvelope(
+          "turn/completed",
+          {
+            threadId: "thread-hist",
+            turn: {
+              id: "old-turn",
+              status: "completed",
+              items: [],
+              error: null,
+            },
+          },
+          100,
+          "history-stream-1",
+        ),
+      ]),
+      respondToApproval: vi.fn(),
+      respondToServerRequest: vi.fn(),
+    };
+
+    let threadApi: ReturnType<typeof useCodexThread> | null = null;
+    function Harness() {
+      threadApi = useCodexThread();
+      return <span data-testid="running">{String(threadApi.running)}</span>;
+    }
+
+    render(
+      <CodexThreadProvider autoRefreshStatus={false} transport={transport}>
+        <Harness />
+      </CodexThreadProvider>,
+    );
+
+    await act(async () => {
+      await threadApi?.loadThread({
+        conversationId: "conv-hist",
+        threadId: "thread-hist",
+      });
+    });
+
+    // First resume of bg-turn-fresh must NOT inherit history stream's sequence=100
+    await waitFor(() =>
+      expect(subscribeBackgroundTurn).toHaveBeenCalledTimes(1),
+    );
+    expect(subscribeBackgroundTurn.mock.calls[0]?.[0]).toEqual({
+      conversationId: "conv-hist",
+      turnId: "bg-turn-fresh",
+    });
+
+    // Consume sequence 3 on bg-turn-fresh, then drop and reconnect via online
+    await act(async () => {
+      stream1.push(
+        makeEnvelope(
+          "turn/started",
+          {
+            threadId: "thread-hist",
+            turn: {
+              id: "bg-turn-fresh",
+              status: "inProgress",
+              items: [],
+              error: null,
+            },
+          },
+          3,
+          "bg-stream-fresh",
+        ),
+      );
+      stream1.finish();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("running").textContent).toBe("false"),
+    );
+
+    await act(async () => {
+      fireEvent(window, new Event("online"));
+    });
+
+    await waitFor(() =>
+      expect(subscribeBackgroundTurn).toHaveBeenCalledTimes(2),
+    );
+    expect(subscribeBackgroundTurn.mock.calls[1]?.[0]).toEqual({
+      conversationId: "conv-hist",
+      turnId: "bg-turn-fresh",
+      afterSequence: 3,
+    });
+
+    await act(async () => {
+      stream2.finish();
+    });
+  });
 });

@@ -217,6 +217,9 @@ export function CodexThreadProvider({
   const loadActiveRef = useRef(false);
   const mountedRef = useRef(false);
   const handledDynamicToolIdsRef = useRef<Set<string>>(new Set());
+  const lastSequenceByBackgroundTurnRef = useRef<Map<string, number>>(
+    new Map(),
+  );
 
   const runnerRefs = useMemo(
     () => ({
@@ -233,6 +236,23 @@ export function CodexThreadProvider({
     (event: CodexEvent) => {
       if (event.kind === "resetThread") {
         handledDynamicToolIdsRef.current.clear();
+      } else if (
+        backgroundTurnIdRef.current &&
+        (event.kind === "notification" || event.kind === "serverRequest") &&
+        typeof event.sequence === "number" &&
+        Number.isFinite(event.sequence) &&
+        event.sequence > 0
+      ) {
+        const bgId = backgroundTurnIdRef.current;
+        const map = lastSequenceByBackgroundTurnRef.current;
+        const prev = map.get(bgId) ?? 0;
+        if (event.sequence > prev) {
+          map.set(bgId, event.sequence);
+          if (map.size > 64) {
+            const oldestKey = map.keys().next().value;
+            if (oldestKey !== undefined) map.delete(oldestKey);
+          }
+        }
       }
       return store.dispatch(event);
     },
@@ -329,7 +349,9 @@ export function CodexThreadProvider({
         setRunning(true);
         setError(null);
         const subscribe = transport.subscribeBackgroundTurn;
-        const afterSequence = getLatestSequence(store.getState());
+        const afterSequence = lastSequenceByBackgroundTurnRef.current.get(
+          backgroundTurn.turnId,
+        );
         void runTurnStream({
           controller,
           dispatch,
@@ -1007,16 +1029,6 @@ export function useCodexThread(): CodexThreadController {
   const state = useCodexThreadState();
   const actions = useCodexThreadActions();
   return useMemo(() => ({ ...actions, state }), [actions, state]);
-}
-
-function getLatestSequence(state: CodexThreadState): number | undefined {
-  let max = 0;
-  for (const seq of Object.values(state.latestSequenceByStream)) {
-    if (typeof seq === "number" && Number.isFinite(seq) && seq > max) {
-      max = seq;
-    }
-  }
-  return max > 0 ? max : undefined;
 }
 
 async function* emptyEnvelopeStream(): AsyncIterable<never> {}
