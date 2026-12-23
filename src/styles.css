@@ -785,6 +785,12 @@
   opacity: 1;
 }
 
+@media (hover: none), (pointer: coarse) {
+  .codex-ui-user-copy-btn {
+    opacity: 0.72;
+  }
+}
+
 .codex-ui-process-row {
   display: flex;
   min-width: 0;

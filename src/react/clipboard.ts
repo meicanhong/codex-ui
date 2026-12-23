@@ -19,19 +19,20 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     }
   }
   if (typeof document !== "undefined") {
+    let helper: HTMLTextAreaElement | null = null;
     try {
-      const helper = document.createElement("textarea");
+      helper = document.createElement("textarea");
       helper.value = text;
       helper.setAttribute("readonly", "");
       helper.style.position = "fixed";
       helper.style.opacity = "0";
       document.body.appendChild(helper);
       helper.select();
-      const copied = document.execCommand("copy");
-      document.body.removeChild(helper);
-      return copied;
+      return document.execCommand("copy");
     } catch {
       return false;
+    } finally {
+      helper?.remove();
     }
   }
   return false;
@@ -72,7 +73,7 @@ export function extractRetryPayload(
         const trimmed = part.text.trim();
         if (trimmed) texts.push(trimmed);
       } else if (part.type === "image" && isRenderableImageSource(part.url)) {
-        images.push({ url: part.url, detail: "auto" });
+        images.push({ url: part.url, detail: part.detail ?? "auto" });
       } else if (part.type === "skill" && !seenSkillPaths.has(part.path)) {
         seenSkillPaths.add(part.path);
         skills.push({ name: part.name, path: part.path });

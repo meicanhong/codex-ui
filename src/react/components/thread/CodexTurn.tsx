@@ -219,9 +219,10 @@ function CodexTurnInner({
     .join("\n\n");
 
   const retryPayload = extractRetryPayload(users);
-  const canRetry = Boolean(
-    retryPayload && (onRetryTurn !== undefined || threadActions !== null),
-  );
+  const canRetry =
+    onRetryTurn !== undefined
+      ? users.length > 0
+      : Boolean(retryPayload && threadActions !== null);
   const retryDisabled =
     !onRetryTurn &&
     Boolean(threadActions?.running || threadActions?.threadLoading);
@@ -263,12 +264,12 @@ function CodexTurnInner({
   };
 
   const handleRetry = () => {
-    if (!canRetry || retryDisabled || !retryPayload) return;
+    if (!canRetry || retryDisabled) return;
     if (onRetryTurn) {
       onRetryTurn(turn);
       return;
     }
-    if (!threadActions) return;
+    if (!retryPayload || !threadActions) return;
     void threadActions
       .sendMessage(
         retryPayload.message,
@@ -372,6 +373,11 @@ function CodexTurnInner({
           </div>
         ) : null}
       </div>
+      {turn.error ? (
+        <CodexRenderedError
+          context={{ scope: "turn", error: turn.error, turn }}
+        />
+      ) : null}
       {showReplyFooter ? (
         <footer className="codex-ui-turn-footer">
           <div className="codex-ui-turn-meta">
@@ -427,11 +433,6 @@ function CodexTurnInner({
             </div>
           ) : null}
         </footer>
-      ) : null}
-      {turn.error ? (
-        <CodexRenderedError
-          context={{ scope: "turn", error: turn.error, turn }}
-        />
       ) : null}
     </article>
   );
