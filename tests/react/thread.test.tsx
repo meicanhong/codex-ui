@@ -244,4 +244,175 @@ describe("CodexThreadView", () => {
     expect(html).not.toContain("Hook prompt text");
     expect(html).not.toContain("codex-ui-tool-details");
   });
+
+  it("keeps intermediate phase-null narration interleaved with tool calls in process timeline", () => {
+    const state = replayCodexEvents(
+      [
+        event(1, "turn/started", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-1",
+            status: "inProgress",
+            items: [],
+            startedAt: 100,
+          },
+        }),
+        event(2, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "agentMessage",
+            id: "msg-1",
+            text: "我先读取客户筛选技能的使用说明。",
+            phase: null,
+            memoryCitation: null,
+          },
+        }),
+        event(3, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "mcpToolCall",
+            id: "tool-1",
+            server: "starrocks",
+            tool: "starrocks_sql",
+            status: "completed",
+            arguments: {},
+            appContext: null,
+            pluginId: null,
+            result: null,
+            error: null,
+            durationMs: 375,
+          },
+        }),
+        event(4, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "agentMessage",
+            id: "msg-2",
+            text: "SOP 候选数据已经找到，我继续核验企微归属。",
+            phase: null,
+            memoryCitation: null,
+          },
+        }),
+        event(5, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "mcpToolCall",
+            id: "tool-2",
+            server: "starrocks",
+            tool: "customer_lookup",
+            status: "completed",
+            arguments: {},
+            appContext: null,
+            pluginId: null,
+            result: null,
+            error: null,
+            durationMs: 372,
+          },
+        }),
+        event(6, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "agentMessage",
+            id: "msg-final",
+            text: "今天建议优先跟进这 4 位客户。",
+            phase: null,
+            memoryCitation: null,
+          },
+        }),
+        event(7, "turn/completed", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-1",
+            status: "completed",
+            startedAt: 100,
+            completedAt: 2100,
+            durationMs: 2000,
+            items: [],
+          },
+        }),
+      ],
+      createCodexThreadState(),
+    );
+
+    const html = renderToStaticMarkup(<CodexThreadView state={state} />);
+    const finalStart = html.indexOf('<div class="codex-ui-final-answer">');
+    expect(finalStart).toBeGreaterThan(-1);
+    const processHtml = html.slice(0, finalStart);
+    const finalHtml = html.slice(finalStart);
+
+    // Earlier phase-null narrations stay inside process, interleaved chronologically with tools
+    const idxMsg1 = processHtml.indexOf("我先读取客户筛选技能的使用说明。");
+    const idxTool1 = processHtml.indexOf("starrocks_sql");
+    const idxMsg2 = processHtml.indexOf(
+      "SOP 候选数据已经找到，我继续核验企微归属。",
+    );
+    const idxTool2 = processHtml.indexOf("customer_lookup");
+    expect(idxMsg1).toBeGreaterThan(-1);
+    expect(idxTool1).toBeGreaterThan(idxMsg1);
+    expect(idxMsg2).toBeGreaterThan(idxTool1);
+    expect(idxTool2).toBeGreaterThan(idxMsg2);
+
+    // Only the final answer appears in .codex-ui-final-answer
+    expect(finalHtml).toContain("今天建议优先跟进这 4 位客户。");
+    expect(finalHtml).not.toContain("我先读取客户筛选技能的使用说明。");
+    expect(finalHtml).not.toContain("SOP 候选数据已经找到");
+  });
+
+  it("keeps trailing phase-null narration inside process while a tool-using turn is inProgress", () => {
+    const state = replayCodexEvents(
+      [
+        event(1, "turn/started", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-1",
+            status: "inProgress",
+            items: [],
+            startedAt: 100,
+          },
+        }),
+        event(2, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "mcpToolCall",
+            id: "tool-1",
+            server: "starrocks",
+            tool: "starrocks_sql",
+            status: "completed",
+            arguments: {},
+            appContext: null,
+            pluginId: null,
+            result: null,
+            error: null,
+            durationMs: 120,
+          },
+        }),
+        event(3, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "agentMessage",
+            id: "msg-progress",
+            text: "接下来我核对最近的全渠道成交和企微互动。",
+            phase: null,
+            memoryCitation: null,
+          },
+        }),
+      ],
+      createCodexThreadState(),
+    );
+
+    const html = renderToStaticMarkup(<CodexThreadView state={state} />);
+    const finalStart = html.indexOf('<div class="codex-ui-final-answer">');
+    const processHtml = html.slice(0, finalStart);
+    const finalHtml = html.slice(finalStart);
+
+    expect(processHtml).toContain("接下来我核对最近的全渠道成交和企微互动。");
+    expect(finalHtml).not.toContain("接下来我核对最近的全渠道成交和企微互动。");
+  });
 });

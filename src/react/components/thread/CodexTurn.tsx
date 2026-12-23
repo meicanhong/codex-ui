@@ -135,12 +135,34 @@ function CodexTurnInner({
     alt: string;
   }> = [];
 
-  for (const entry of items) {
+  let lastProcessIndex = -1;
+  let lastFinalCandidateIndex = -1;
+  for (let i = 0; i < items.length; i += 1) {
+    const entry = items[i];
+    if (!entry || entry.item.type === "userMessage") continue;
+    if (entry.item.type === "agentMessage") {
+      if (entry.item.phase !== "commentary") {
+        lastFinalCandidateIndex = i;
+      }
+    } else if (entry.item.type !== "hookPrompt" || config.renderItem) {
+      lastProcessIndex = i;
+    }
+  }
+
+  const canTreatNullPhaseAsFinal =
+    turn.status !== "inProgress" || lastProcessIndex === -1;
+
+  for (let i = 0; i < items.length; i += 1) {
+    const entry = items[i];
+    if (!entry) continue;
     if (entry.item.type === "userMessage") {
       users.push(entry);
     } else if (
       entry.item.type === "agentMessage" &&
-      entry.item.phase !== "commentary"
+      entry.item.phase !== "commentary" &&
+      i > lastProcessIndex &&
+      (entry.item.phase === "final_answer" ||
+        (canTreatNullPhaseAsFinal && i === lastFinalCandidateIndex))
     ) {
       finals.push(entry);
     } else {
