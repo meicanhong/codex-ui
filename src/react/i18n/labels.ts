@@ -85,6 +85,8 @@ export type CodexUiLabels = {
   followUpQuestions?: string;
   copyReply?: string;
   copiedReply?: string;
+  copyMessage?: string;
+  retryReply?: string;
   stepCount?: (count: number) => string;
   completedSteps?: (count: number, duration: string) => string;
   elapsed?: (duration: string) => string;
@@ -158,6 +160,8 @@ export const defaultCodexUiLabels: CodexUiLabels = {
   followUpQuestions: "Follow-up options",
   copyReply: "Copy reply",
   copiedReply: "Copied",
+  copyMessage: "Copy message",
+  retryReply: "Retry",
   stepCount: (count) => `${count} ${count === 1 ? "step" : "steps"}`,
   completedSteps: (count, duration) =>
     `${count} ${count === 1 ? "step" : "steps"} · ${duration}`,
@@ -272,6 +276,8 @@ export const zhCNCodexLabels: {
     followUpQuestions: "快捷追问",
     copyReply: "复制回复",
     copiedReply: "已复制",
+    copyMessage: "复制消息",
+    retryReply: "重试",
     stepCount: (count) => `${count} 步`,
     completedSteps: (count, duration) => `已完成 ${count} 个步骤 · ${duration}`,
     elapsed: (duration) => `耗时 ${duration}`,

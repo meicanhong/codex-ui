@@ -15,6 +15,7 @@ import {
   replayCodexEvents,
 } from "../../src/core/index.js";
 import {
+  CodexChat,
   CodexComposer,
   CodexFloatingWidget,
   CodexSessionProvider,
@@ -457,5 +458,170 @@ describe("Codex UI redesign", () => {
     expect(dockLeft?.querySelector(".codex-ui-attach-image")).toBeTruthy();
     expect(dockLeft?.querySelector(".codex-ui-attach-skill")).toBeTruthy();
     expect(dockRight?.querySelector(".codex-ui-send")).toBeTruthy();
+  });
+
+  it("renders retry alongside copy on completed turns and resends original message, image, and skills", async () => {
+    const startTurn = vi.fn(async function* () {
+      yield event(10, "turn/completed", {
+        threadId: "thread-1",
+        turn: {
+          id: "turn-2",
+          status: "completed",
+          items: [],
+        },
+      });
+    });
+    const transport = createTransport({ startTurn });
+    const initialState = replayCodexEvents(
+      [
+        event(1, "turn/started", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-1",
+            status: "inProgress",
+            items: [],
+            startedAt: 1_735_000_000_000,
+          },
+        }),
+        event(2, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "userMessage",
+            id: "user-1",
+            clientId: null,
+            content: [
+              {
+                type: "text",
+                text: "Analyze conversion drop",
+                text_elements: [],
+              },
+              { type: "image", url: "https://example.test/funnel.png" },
+              {
+                type: "skill",
+                name: "starrocks",
+                path: "/skills/starrocks/SKILL.md",
+              },
+            ],
+          },
+        }),
+        event(3, "turn/completed", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-1",
+            status: "completed",
+            startedAt: 1_735_000_000_000,
+            completedAt: 1_735_000_003_000,
+            durationMs: 3000,
+            items: [
+              {
+                type: "agentMessage",
+                id: "ans-1",
+                text: "Mobile checkout drop-off increased by 4.2%.",
+                phase: "final_answer",
+                memoryCitation: null,
+              },
+            ],
+          },
+        }),
+      ],
+      createCodexThreadState(),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <CodexThreadProvider
+        autoRefreshStatus={false}
+        initialState={initialState}
+        transport={transport}
+      >
+        <CodexChat />
+      </CodexThreadProvider>,
+    );
+
+    const retryButton = screen.getByRole("button", { name: "Retry" });
+    expect(screen.getByRole("button", { name: "Copy reply" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy message" })).toBeTruthy();
+
+    await user.click(retryButton);
+    await waitFor(() => {
+      expect(startTurn).toHaveBeenCalledTimes(1);
+    });
+    expect(startTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "Analyze conversion drop",
+        images: [{ url: "https://example.test/funnel.png", detail: "auto" }],
+        skills: [{ name: "starrocks", path: "/skills/starrocks/SKILL.md" }],
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("renders retry button on failed turns without a final answer and copies user messages", async () => {
+    const state = replayCodexEvents(
+      [
+        event(1, "turn/started", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-failed",
+            status: "inProgress",
+            items: [],
+            startedAt: 1_735_000_000_000,
+          },
+        }),
+        event(2, "item/completed", {
+          threadId: "thread-1",
+          turnId: "turn-failed",
+          item: {
+            type: "userMessage",
+            id: "user-failed",
+            clientId: null,
+            content: [
+              {
+                type: "text",
+                text: "Retry this failed query",
+                text_elements: [],
+              },
+            ],
+          },
+        }),
+        event(3, "turn/completed", {
+          threadId: "thread-1",
+          turn: {
+            id: "turn-failed",
+            status: "failed",
+            startedAt: 1_735_000_000_000,
+            completedAt: 1_735_000_002_000,
+            durationMs: 2000,
+            error: { message: "Upstream timeout" },
+            items: [],
+          },
+        }),
+      ],
+      createCodexThreadState(),
+    );
+
+    const onRetryTurn = vi.fn();
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    render(
+      <CodexThreadView
+        labels={zhCNCodexLabels.ui}
+        onRetryTurn={onRetryTurn}
+        state={state}
+      />,
+    );
+
+    const copyUserBtn = screen.getByRole("button", { name: "复制消息" });
+    await user.click(copyUserBtn);
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith("Retry this failed query");
+    });
+    expect(screen.getByRole("button", { name: "已复制" })).toBeTruthy();
+
+    const retryBtn = screen.getByRole("button", { name: "重试" });
+    await user.click(retryBtn);
+    expect(onRetryTurn).toHaveBeenCalledTimes(1);
+    expect(onRetryTurn.mock.calls[0]?.[0]?.id).toBe("turn-failed");
   });
 });

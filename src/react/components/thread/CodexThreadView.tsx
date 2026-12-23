@@ -41,6 +41,7 @@ export type CodexThreadViewProps = {
   renderEmpty?: (context: CodexEmptyRenderContext) => ReactNode | undefined;
   renderError?: (context: CodexErrorRenderContext) => ReactNode | undefined;
   getToolPresentation?: (item: CodexItemState) => CodexToolPresentation | null;
+  onRetryTurn?: (turn: CodexTurnState) => void;
 };
 
 export function CodexThreadView({
@@ -48,6 +49,7 @@ export function CodexThreadView({
   getToolPresentation,
   labels,
   now,
+  onRetryTurn,
   renderEmpty,
   renderError,
   renderImage,
@@ -68,6 +70,7 @@ export function CodexThreadView({
       <CodexThreadViewInner
         className={className}
         now={now}
+        onRetryTurn={onRetryTurn}
         renderEmpty={renderEmpty}
         showTokenUsage={showTokenUsage}
         state={state}
@@ -79,12 +82,14 @@ export function CodexThreadView({
 function CodexThreadViewInner({
   className,
   now,
+  onRetryTurn,
   renderEmpty,
   showTokenUsage,
   state,
 }: {
   className?: string;
   now?: number;
+  onRetryTurn?: CodexThreadViewProps["onRetryTurn"];
   renderEmpty?: CodexThreadViewProps["renderEmpty"];
   showTokenUsage: boolean;
   state: CodexThreadState;
@@ -153,6 +158,7 @@ function CodexThreadViewInner({
           approvals={approvalsByTurnId.get(turn.id) ?? EMPTY_APPROVALS}
           key={turn.id}
           now={now}
+          onRetryTurn={onRetryTurn}
           turn={turn}
         />
       ))}

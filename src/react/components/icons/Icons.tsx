@@ -146,6 +146,25 @@ export function CheckIcon() {
   );
 }
 
+export function RetryIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="codex-ui-action-svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <path
+        d="M3 12a9 9 0 1 0 3.2-6.9L3 8m0-5v5h5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+      />
+    </svg>
+  );
+}
+
 export function PlusIcon() {
   return (
     <svg

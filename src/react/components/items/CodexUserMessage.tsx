@@ -1,5 +1,8 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { CodexItemState, CodexTurnState } from "../../../core/index.js";
+import { copyTextToClipboard, extractUserCopyText } from "../../clipboard.js";
 import { useCodexUiConfig } from "../../context/ui-config-context.js";
 import {
   type CodexMarkdownTone,
@@ -7,6 +10,7 @@ import {
   formatMessageTimestamp,
   isRenderableImageSource,
 } from "../../presentation.js";
+import { CheckIcon, CopyIcon } from "../icons/Icons.js";
 
 export type CodexUserMessageProps = {
   itemState: CodexItemState;
@@ -34,6 +38,22 @@ export function CodexUserMessage({
     renderItem: renderItemOverride,
     renderMarkdown: renderMarkdownOverride,
   });
+  const [copied, setCopied] = useState(false);
+  const mountedRef = useRef(true);
+  const copyTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(
+    null,
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        globalThis.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   if (itemState.item.type !== "userMessage") return null;
   const custom = config.renderItem?.(itemState, turn);
   const content = renderUserContent(
@@ -43,6 +63,7 @@ export function CodexUserMessage({
     config.renderMarkdown,
   );
   if (custom === undefined && !content) return null;
+  const copyText = extractUserCopyText(itemState.item);
   const timestampMs =
     itemState.completedAtMs ?? itemState.startedAtMs ?? turn.startedAt;
   const timestamp = formatMessageTimestamp(timestampMs);
@@ -50,19 +71,62 @@ export function CodexUserMessage({
     timestamp && typeof timestampMs === "number"
       ? new Date(timestampMs).toISOString()
       : undefined;
+
+  const handleCopy = async () => {
+    const didCopy = await copyTextToClipboard(copyText);
+    if (!didCopy || !mountedRef.current) return;
+    setCopied(true);
+    if (copyTimerRef.current !== null) {
+      globalThis.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = globalThis.setTimeout(() => {
+      if (mountedRef.current) {
+        setCopied(false);
+      }
+      copyTimerRef.current = null;
+    }, 1800);
+  };
+
   return (
     <div className="codex-ui-user-group">
       <div className="codex-ui-user-message">
         {custom !== undefined ? custom : content}
       </div>
-      {timestamp ? (
-        <time
-          className="codex-ui-user-timestamp"
-          dateTime={timestampIso}
-          suppressHydrationWarning
-        >
-          {timestamp}
-        </time>
+      {timestamp || copyText ? (
+        <div className="codex-ui-user-footer">
+          {copyText ? (
+            <button
+              aria-label={
+                copied
+                  ? (config.labels.copiedReply ?? "Copied")
+                  : (config.labels.copyMessage ?? "Copy message")
+              }
+              className="codex-ui-copy-btn codex-ui-user-copy-btn"
+              data-copied={copied ? "true" : "false"}
+              onClick={() => void handleCopy()}
+              title={
+                copied
+                  ? (config.labels.copiedReply ?? "Copied")
+                  : (config.labels.copyMessage ?? "Copy message")
+              }
+              type="button"
+            >
+              {copied ? <CheckIcon /> : <CopyIcon />}
+              {copied ? (
+                <span>{config.labels.copiedReply ?? "Copied"}</span>
+              ) : null}
+            </button>
+          ) : null}
+          {timestamp ? (
+            <time
+              className="codex-ui-user-timestamp"
+              dateTime={timestampIso}
+              suppressHydrationWarning
+            >
+              {timestamp}
+            </time>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

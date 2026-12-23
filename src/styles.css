@@ -309,8 +309,14 @@
   margin-bottom: 16px;
 }
 
-.codex-ui-user-timestamp {
+.codex-ui-user-footer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding-right: 4px;
+}
+
+.codex-ui-user-timestamp {
   color: var(--codex-ui-muted);
   font-size: 11px;
   line-height: 1.3;
@@ -710,6 +716,12 @@
   opacity: 0.55;
 }
 
+.codex-ui-turn-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .codex-ui-copy-btn {
   display: inline-flex;
   height: 26px;
@@ -729,16 +741,22 @@
   transition:
     color 150ms var(--codex-ui-ease),
     background 150ms var(--codex-ui-ease),
+    opacity 150ms var(--codex-ui-ease),
     transform 120ms var(--codex-ui-ease);
 }
 
-.codex-ui-copy-btn:hover {
+.codex-ui-copy-btn:hover:not(:disabled) {
   color: var(--codex-ui-text);
   background: color-mix(in srgb, var(--codex-ui-text) 6%, transparent);
 }
 
-.codex-ui-copy-btn:active {
+.codex-ui-copy-btn:active:not(:disabled) {
   transform: scale(0.98);
+}
+
+.codex-ui-copy-btn:disabled {
+  cursor: default;
+  opacity: 0.38;
 }
 
 .codex-ui-copy-btn[data-copied="true"] {
@@ -749,6 +767,22 @@
   width: 13px;
   height: 13px;
   flex: 0 0 auto;
+}
+
+.codex-ui-user-copy-btn {
+  height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  opacity: 0;
+}
+
+.codex-ui-user-group:is(:hover, :focus-within) .codex-ui-user-copy-btn,
+.codex-ui-user-copy-btn[data-copied="true"] {
+  opacity: 0.85;
+}
+
+.codex-ui-user-copy-btn:hover:not(:disabled) {
+  opacity: 1;
 }
 
 .codex-ui-process-row {

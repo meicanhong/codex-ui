@@ -7,6 +7,8 @@ import {
   type CodexTurnState,
   selectTurnItems,
 } from "../../../core/index.js";
+import { copyTextToClipboard, extractRetryPayload } from "../../clipboard.js";
+import { useOptionalCodexThreadActions } from "../../context/thread-context.js";
 import {
   type CodexErrorRenderContext,
   CodexUiConfigProvider,
@@ -23,7 +25,13 @@ import {
   isRenderableImageSource,
 } from "../../presentation.js";
 import { CodexApprovalHistory } from "../approval/CodexApproval.js";
-import { CheckIcon, CopyIcon, ReasoningIcon, Spinner } from "../icons/Icons.js";
+import {
+  CheckIcon,
+  CopyIcon,
+  ReasoningIcon,
+  RetryIcon,
+  Spinner,
+} from "../icons/Icons.js";
 import { CodexAgentMessage } from "../items/CodexAgentMessage.js";
 import { CodexReasoning } from "../items/CodexReasoning.js";
 import { CodexToolCall } from "../items/CodexToolCall.js";
@@ -46,6 +54,7 @@ export type CodexTurnProps = {
   ) => ReactNode | undefined;
   renderError?: (context: CodexErrorRenderContext) => ReactNode | undefined;
   getToolPresentation?: (item: CodexItemState) => CodexToolPresentation | null;
+  onRetryTurn?: (turn: CodexTurnState) => void;
 };
 
 const EMPTY_APPROVALS: CodexApprovalState[] = [];
@@ -55,6 +64,7 @@ export const CodexTurn = memo(function CodexTurn({
   getToolPresentation,
   labels: labelOverrides,
   now,
+  onRetryTurn,
   renderError,
   renderImage,
   renderItem,
@@ -70,7 +80,12 @@ export const CodexTurn = memo(function CodexTurn({
       renderMarkdown,
   );
   const content = (
-    <CodexTurnInner approvals={approvals} now={now} turn={turn} />
+    <CodexTurnInner
+      approvals={approvals}
+      now={now}
+      onRetryTurn={onRetryTurn}
+      turn={turn}
+    />
   );
   if (!hasOverrides) return content;
   return (
@@ -90,13 +105,16 @@ export const CodexTurn = memo(function CodexTurn({
 function CodexTurnInner({
   approvals,
   now,
+  onRetryTurn,
   turn,
 }: {
   approvals: CodexApprovalState[];
   now?: number;
+  onRetryTurn?: (turn: CodexTurnState) => void;
   turn: CodexTurnState;
 }) {
   const config = useCodexUiConfig();
+  const threadActions = useOptionalCodexThreadActions();
   const [copied, setCopied] = useState(false);
   const [processOpen, setProcessOpen] = useState(
     () => turn.status === "inProgress",
@@ -200,9 +218,17 @@ function CodexTurnInner({
     .filter(Boolean)
     .join("\n\n");
 
+  const retryPayload = extractRetryPayload(users);
+  const canRetry = Boolean(
+    retryPayload && (onRetryTurn !== undefined || threadActions !== null),
+  );
+  const retryDisabled =
+    !onRetryTurn &&
+    Boolean(threadActions?.running || threadActions?.threadLoading);
+
   const showReplyFooter =
     turn.status !== "inProgress" &&
-    (finals.length > 0 || generatedImages.length > 0);
+    (finals.length > 0 || generatedImages.length > 0 || canRetry);
   const turnDuration = formatDuration(
     getTurnDuration(turn, now ?? turn.completedAt ?? turn.startedAt ?? 0),
   );
@@ -222,31 +248,7 @@ function CodexTurnInner({
       : undefined;
 
   const handleCopy = async () => {
-    if (!finalCopyText) return;
-    let didCopy = false;
-    if (globalThis.navigator?.clipboard?.writeText) {
-      try {
-        await globalThis.navigator.clipboard.writeText(finalCopyText);
-        didCopy = true;
-      } catch {
-        // Fall through to execCommand fallback
-      }
-    }
-    if (!didCopy && typeof document !== "undefined") {
-      try {
-        const helper = document.createElement("textarea");
-        helper.value = finalCopyText;
-        helper.setAttribute("readonly", "");
-        helper.style.position = "fixed";
-        helper.style.opacity = "0";
-        document.body.appendChild(helper);
-        helper.select();
-        didCopy = document.execCommand("copy");
-        document.body.removeChild(helper);
-      } catch {
-        // Ignore fallback failure in restricted environments
-      }
-    }
+    const didCopy = await copyTextToClipboard(finalCopyText);
     if (!didCopy || !mountedRef.current) return;
     setCopied(true);
     if (copyTimerRef.current !== null) {
@@ -258,6 +260,22 @@ function CodexTurnInner({
       }
       copyTimerRef.current = null;
     }, 1800);
+  };
+
+  const handleRetry = () => {
+    if (!canRetry || retryDisabled || !retryPayload) return;
+    if (onRetryTurn) {
+      onRetryTurn(turn);
+      return;
+    }
+    if (!threadActions) return;
+    void threadActions
+      .sendMessage(
+        retryPayload.message,
+        retryPayload.images.length > 0 ? retryPayload.images : undefined,
+        retryPayload.skills.length > 0 ? retryPayload.skills : undefined,
+      )
+      .catch(() => {});
   };
 
   return (
@@ -369,28 +387,44 @@ function CodexTurnInner({
             ) : null}
             <span>{elapsedText}</span>
           </div>
-          {finalCopyText ? (
-            <button
-              aria-label={
-                copied
-                  ? (config.labels.copiedReply ?? "Copied")
-                  : (config.labels.copyReply ?? "Copy reply")
-              }
-              className="codex-ui-copy-btn"
-              data-copied={copied ? "true" : "false"}
-              onClick={() => void handleCopy()}
-              title={
-                copied
-                  ? (config.labels.copiedReply ?? "Copied")
-                  : (config.labels.copyReply ?? "Copy reply")
-              }
-              type="button"
-            >
-              {copied ? <CheckIcon /> : <CopyIcon />}
-              {copied ? (
-                <span>{config.labels.copiedReply ?? "Copied"}</span>
+          {finalCopyText || canRetry ? (
+            <div className="codex-ui-turn-actions">
+              {finalCopyText ? (
+                <button
+                  aria-label={
+                    copied
+                      ? (config.labels.copiedReply ?? "Copied")
+                      : (config.labels.copyReply ?? "Copy reply")
+                  }
+                  className="codex-ui-copy-btn"
+                  data-copied={copied ? "true" : "false"}
+                  onClick={() => void handleCopy()}
+                  title={
+                    copied
+                      ? (config.labels.copiedReply ?? "Copied")
+                      : (config.labels.copyReply ?? "Copy reply")
+                  }
+                  type="button"
+                >
+                  {copied ? <CheckIcon /> : <CopyIcon />}
+                  {copied ? (
+                    <span>{config.labels.copiedReply ?? "Copied"}</span>
+                  ) : null}
+                </button>
               ) : null}
-            </button>
+              {canRetry ? (
+                <button
+                  aria-label={config.labels.retryReply ?? "Retry"}
+                  className="codex-ui-copy-btn codex-ui-retry-btn"
+                  disabled={retryDisabled}
+                  onClick={handleRetry}
+                  title={config.labels.retryReply ?? "Retry"}
+                  type="button"
+                >
+                  <RetryIcon />
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </footer>
       ) : null}
