@@ -694,7 +694,7 @@ describe("Phase 2 React refactor & 0.179.0 interactions", () => {
     );
 
     render(<CodexThreadView labels={zhCNCodexLabels.ui} state={state} />);
-    expect(screen.getByText("Output from fetchMetrics")).toBeTruthy();
+    expect(screen.getByText("fetchMetrics 输出")).toBeTruthy();
     expect(screen.getByText("analytics")).toBeTruthy();
     expect(screen.queryByText("revenue=1200")).toBeNull();
     expect(zhCNCodexLabels.session.newSession).toBe("新建会话");

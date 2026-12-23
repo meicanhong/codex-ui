@@ -10,6 +10,7 @@ export type TurnRunnerRefs = {
   abortRef: { current: AbortController | null };
   activeTurnIdRef: { current: string | null };
   backgroundTurnIdRef: { current: string | null };
+  startingBackgroundTurnRef?: { current: boolean };
   mountedRef: { current: boolean };
 };
 
@@ -39,7 +40,13 @@ export async function runTurnStream({
   try {
     const events = await startStream();
     for await (const event of events) {
-      if (controller.signal.aborted) break;
+      if (
+        controller.signal.aborted ||
+        refs.abortRef.current !== controller ||
+        !refs.mountedRef.current
+      ) {
+        break;
+      }
       if (event.method === "turn/started") {
         const turn = event.params.turn;
         if (turn && typeof turn === "object" && !Array.isArray(turn)) {
@@ -54,7 +61,14 @@ export async function runTurnStream({
     }
     return true;
   } catch (value) {
-    if (controller.signal.aborted || isAbortError(value)) return true;
+    if (
+      controller.signal.aborted ||
+      isAbortError(value) ||
+      refs.abortRef.current !== controller ||
+      !refs.mountedRef.current
+    ) {
+      return true;
+    }
     const nextError = reportError(value);
     dispatch({
       kind: "transportError",
@@ -69,6 +83,9 @@ export async function runTurnStream({
     if (refs.abortRef.current === controller) {
       refs.abortRef.current = null;
       refs.backgroundTurnIdRef.current = null;
+      if (refs.startingBackgroundTurnRef) {
+        refs.startingBackgroundTurnRef.current = false;
+      }
       refs.activeTurnIdRef.current = null;
       if (refs.mountedRef.current) {
         setRunning(false);

@@ -15,17 +15,27 @@ export function findApprovalItem(
   approval: CodexApprovalState,
 ) {
   if (!approval.turnId || !approval.itemId) return undefined;
-  return state.turnsById[approval.turnId]?.itemsById[approval.itemId];
+  if (!Object.hasOwn(state.turnsById, approval.turnId)) return undefined;
+  const turn = state.turnsById[approval.turnId];
+  if (!turn || !Object.hasOwn(turn.itemsById, approval.itemId))
+    return undefined;
+  return turn.itemsById[approval.itemId];
 }
 
-export function selectApprovalHistory(state: CodexThreadState) {
-  return Object.values(state.approvalsById)
+export function selectApprovalHistoryByMap(
+  approvalsById: CodexThreadState["approvalsById"],
+) {
+  return Object.values(approvalsById)
     .filter((approval) => approval.status !== "pending")
     .sort((left, right) => {
       const leftTime = left.resolvedAt ?? left.startedAtMs ?? 0;
       const rightTime = right.resolvedAt ?? right.startedAtMs ?? 0;
       return leftTime - rightTime;
     });
+}
+
+export function selectApprovalHistory(state: CodexThreadState) {
+  return selectApprovalHistoryByMap(state.approvalsById);
 }
 
 export function approvalStatusPresentation(
@@ -125,12 +135,15 @@ export function approvalDecisionPresentation(
   if ("acceptWithExecpolicyAmendment" in decision) {
     return { label: labels.approveWithExecPolicy, primary: true };
   }
-  const amendment =
-    decision.applyNetworkPolicyAmendment.network_policy_amendment;
-  return {
-    label: labels.applyNetworkPolicy(amendment.host, amendment.action),
-    primary: amendment.action === "allow",
-  };
+  if ("applyNetworkPolicyAmendment" in decision) {
+    const amendment =
+      decision.applyNetworkPolicyAmendment.network_policy_amendment;
+    return {
+      label: labels.applyNetworkPolicy(amendment.host, amendment.action),
+      primary: amendment.action === "allow",
+    };
+  }
+  return { label: labels.approvalResolved, primary: false };
 }
 
 export function approvalDecisionKey(decision: CodexApprovalDecision) {

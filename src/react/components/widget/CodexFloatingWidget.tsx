@@ -17,8 +17,16 @@ import {
   useCodexThreadActions,
   useCodexThreadState,
 } from "../../context/thread-context.js";
-import { CodexUiConfigProvider } from "../../context/ui-config-context.js";
-import { joinClassNames, zhCNCodexLabels } from "../../presentation.js";
+import {
+  CodexUiConfigProvider,
+  useCodexUiConfig,
+} from "../../context/ui-config-context.js";
+import {
+  type CodexUiLabels,
+  defaultCodexUiLabels,
+  joinClassNames,
+  zhCNCodexLabels,
+} from "../../presentation.js";
 import { CodexChat, type CodexChatProps } from "../chat/CodexChat.js";
 import { SessionIcon, WidgetIcon } from "../icons/Icons.js";
 import {
@@ -112,11 +120,14 @@ export function CodexFloatingWidget({
   const { capabilities, running } = useCodexThreadActions();
   const state = useCodexThreadState();
   const sessionController = useOptionalCodexSessions();
+  const inheritedConfig = useCodexUiConfig();
 
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const [uncontrolledMode, setUncontrolledMode] =
     useState<CodexFloatingWidgetMode>(defaultMode);
   const panelRef = useRef<HTMLDivElement>(null);
+  const launcherRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(defaultOpen);
 
   const isOpen = controlledOpen ?? uncontrolledOpen;
   const currentMode = controlledMode ?? uncontrolledMode;
@@ -161,6 +172,15 @@ export function CodexFloatingWidget({
   }, [state]);
 
   useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      panelRef.current?.focus();
+    } else if (!isOpen && wasOpenRef.current) {
+      launcherRef.current?.focus();
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
@@ -200,6 +220,29 @@ export function CodexFloatingWidget({
     return { ...localeLabels, ...sessionSwitcherProps?.labels };
   }, [locale, sessionSwitcherProps?.labels]);
 
+  const localeUiLabels = useMemo<Partial<CodexUiLabels> | undefined>(() => {
+    if (locale !== "zh-CN") return undefined;
+    const inheritedLabels = inheritedConfig.labels;
+    const fallback: Partial<CodexUiLabels> = {};
+    for (const [key, value] of Object.entries(zhCNCodexLabels.ui)) {
+      const labelKey = key as keyof CodexUiLabels;
+      if (labelKey === "toolActions") {
+        const inheritedActions = inheritedLabels.toolActions;
+        const zhActions = zhCNCodexLabels.ui.toolActions;
+        if (zhActions) {
+          fallback.toolActions = inheritedActions
+            ? { ...zhActions, ...inheritedActions }
+            : zhActions;
+        }
+        continue;
+      }
+      if (inheritedLabels[labelKey] === defaultCodexUiLabels[labelKey]) {
+        (fallback as Record<string, unknown>)[labelKey] = value;
+      }
+    }
+    return fallback;
+  }, [inheritedConfig.labels, locale]);
+
   const newSessionLabel = mergedSessionLabels?.newSession ?? copy.newSession;
 
   const widgetHeader = (
@@ -229,7 +272,7 @@ export function CodexFloatingWidget({
         </div>
       </div>
       <div className="codex-ui-widget-header-actions">
-        {sessionController ? (
+        {shouldShowSessionSwitcher ? (
           <button
             aria-label={newSessionLabel}
             className="codex-ui-widget-icon-btn"
@@ -279,16 +322,23 @@ export function CodexFloatingWidget({
     />
   );
 
+  const launcherBaseLabel = isOpen ? copy.closeAssistant : copy.openAssistant;
+  const launcherAriaLabel =
+    pendingCount > 0
+      ? `${launcherBaseLabel} (${copy.pendingActions(pendingCount)})`
+      : launcherBaseLabel;
+
   const launcherNode = renderLauncher ? (
     renderLauncher({ open: isOpen, running, pendingCount, toggle })
   ) : (
     <button
       aria-expanded={isOpen}
-      aria-label={isOpen ? copy.closeAssistant : copy.openAssistant}
+      aria-label={launcherAriaLabel}
       className="codex-ui-widget-launcher"
       data-open={isOpen ? "true" : "false"}
       data-running={running ? "true" : "false"}
       onClick={toggle}
+      ref={launcherRef}
       type="button"
     >
       <WidgetIcon name={isOpen ? "close" : "chat"} />
@@ -323,9 +373,10 @@ export function CodexFloatingWidget({
           data-mode={currentMode}
           ref={panelRef}
           role="dialog"
+          tabIndex={-1}
         >
-          {locale === "zh-CN" ? (
-            <CodexUiConfigProvider labels={zhCNCodexLabels.ui}>
+          {localeUiLabels ? (
+            <CodexUiConfigProvider labels={localeUiLabels}>
               {chatContent}
             </CodexUiConfigProvider>
           ) : (

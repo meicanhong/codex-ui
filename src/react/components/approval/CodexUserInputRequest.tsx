@@ -21,11 +21,13 @@ type ParsedUserInputQuestion = {
 
 export type CodexUserInputRequestProps = {
   request: CodexServerRequestState;
+  enabled?: boolean;
   labels?: Partial<CodexUiLabels>;
   onRespond: (result: CodexJsonValue) => Promise<boolean>;
 };
 
 export function CodexUserInputRequest({
+  enabled = true,
   labels: labelOverrides,
   onRespond,
   request,
@@ -41,6 +43,7 @@ export function CodexUserInputRequest({
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [failed, setFailed] = useState(false);
+  const submittingRef = useRef(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -55,13 +58,22 @@ export function CodexUserInputRequest({
 
   const hasAnswer = questions.every((question) => {
     const chosen = readOwn(selectedOptions, question.id);
-    const custom = readOwn(customValues, question.id).trim();
+    const rawCustom = readOwn(customValues, question.id);
+    const custom = question.isSecret ? rawCustom : rawCustom.trim();
     return Boolean(chosen || custom);
   });
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (submitting || questions.length === 0 || !hasAnswer) return;
+    if (
+      !enabled ||
+      submittingRef.current ||
+      questions.length === 0 ||
+      !hasAnswer
+    ) {
+      return;
+    }
+    submittingRef.current = true;
     setSubmitting(true);
     setFailed(false);
 
@@ -69,7 +81,8 @@ export function CodexUserInputRequest({
       null,
     ) as Record<string, { answers: string[] }>;
     for (const question of questions) {
-      const custom = readOwn(customValues, question.id).trim();
+      const rawCustom = readOwn(customValues, question.id);
+      const custom = question.isSecret ? rawCustom : rawCustom.trim();
       const chosen = readOwn(selectedOptions, question.id);
       const values = custom ? [custom] : chosen ? [chosen] : [];
       Object.defineProperty(answers, question.id, {
@@ -86,6 +99,7 @@ export function CodexUserInputRequest({
     } catch {
       if (mountedRef.current) setFailed(true);
     } finally {
+      submittingRef.current = false;
       if (mountedRef.current) setSubmitting(false);
     }
   };
@@ -129,14 +143,15 @@ export function CodexUserInputRequest({
                 <div className="codex-ui-user-input-options">
                   {question.options.map((option) => {
                     const isSelected =
-                      selected === option.label && !customValue;
+                      selected === option.label && !customValue.trim();
                     return (
                       <button
                         aria-pressed={isSelected}
                         className={`codex-ui-user-input-option${isSelected ? " is-selected" : ""}`}
-                        disabled={submitting}
+                        disabled={!enabled || submitting}
                         key={option.label}
                         onClick={() => {
+                          if (failed) setFailed(false);
                           setSelectedOptions((current) => ({
                             ...current,
                             [question.id]: option.label,
@@ -165,14 +180,19 @@ export function CodexUserInputRequest({
                 <input
                   aria-label={question.question}
                   className="codex-ui-user-input-field"
-                  disabled={submitting}
+                  disabled={!enabled || submitting}
                   onChange={(event) => {
                     const nextValue = event.target.value;
+                    if (failed) setFailed(false);
                     setCustomValues((current) => ({
                       ...current,
                       [question.id]: nextValue,
                     }));
-                    if (nextValue.trim()) {
+                    if (
+                      question.isSecret
+                        ? nextValue.length > 0
+                        : nextValue.trim()
+                    ) {
                       setSelectedOptions((current) => {
                         const copy = { ...current };
                         delete copy[question.id];
@@ -190,22 +210,25 @@ export function CodexUserInputRequest({
             </div>
           );
         })}
+        {!enabled ? <p>{labels.approvalUnavailable}</p> : null}
         {failed ? (
           <p className="codex-ui-approval-error" role="alert">
             {labels.userInputFailed ??
               "Your answer could not be sent. Try again."}
           </p>
         ) : null}
-        <div className="codex-ui-approval-actions">
-          <button
-            className="codex-ui-approval-action"
-            data-primary="true"
-            disabled={submitting || !hasAnswer}
-            type="submit"
-          >
-            {labels.userInputSubmit ?? "Submit"}
-          </button>
-        </div>
+        {enabled ? (
+          <div className="codex-ui-approval-actions">
+            <button
+              className="codex-ui-approval-action"
+              data-primary="true"
+              disabled={submitting || !hasAnswer}
+              type="submit"
+            >
+              {labels.userInputSubmit ?? "Submit"}
+            </button>
+          </div>
+        ) : null}
       </form>
     </section>
   );
@@ -217,6 +240,7 @@ function parseUserInputQuestions(
   const raw = params.questions;
   if (!Array.isArray(raw)) return [];
   const parsed: ParsedUserInputQuestion[] = [];
+  const seenIds = new Set<string>();
   for (const [index, entry] of raw.entries()) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const questionText =
@@ -226,6 +250,8 @@ function parseUserInputQuestions(
       typeof entry.id === "string" && entry.id.length > 0
         ? entry.id
         : `question-${index}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
     const header = typeof entry.header === "string" ? entry.header : "";
     const isOther = entry.isOther === true;
     const isSecret = entry.isSecret === true;

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type CodexApprovalState,
   type CodexItemState,
@@ -48,8 +48,10 @@ export type CodexTurnProps = {
   getToolPresentation?: (item: CodexItemState) => CodexToolPresentation | null;
 };
 
-export function CodexTurn({
-  approvals = [],
+const EMPTY_APPROVALS: CodexApprovalState[] = [];
+
+export const CodexTurn = memo(function CodexTurn({
+  approvals = EMPTY_APPROVALS,
   getToolPresentation,
   labels: labelOverrides,
   now,
@@ -83,7 +85,7 @@ export function CodexTurn({
       {content}
     </CodexUiConfigProvider>
   );
-}
+});
 
 function CodexTurnInner({
   approvals,
@@ -96,17 +98,32 @@ function CodexTurnInner({
 }) {
   const config = useCodexUiConfig();
   const [copied, setCopied] = useState(false);
+  const [processOpen, setProcessOpen] = useState(
+    () => turn.status === "inProgress",
+  );
+  const prevStatusRef = useRef(turn.status);
+  const mountedRef = useRef(true);
   const copyTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(
     null,
   );
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (copyTimerRef.current !== null) {
         globalThis.clearTimeout(copyTimerRef.current);
       }
     };
   }, []);
+
+  useEffect(() => {
+    const previousStatus = prevStatusRef.current;
+    prevStatusRef.current = turn.status;
+    if (previousStatus === "inProgress" && turn.status !== "inProgress") {
+      setProcessOpen(false);
+    }
+  }, [turn.status]);
 
   const items = selectTurnItems(turn);
   const users: CodexItemState[] = [];
@@ -171,28 +188,54 @@ function CodexTurnInner({
     ? config.labels.elapsed(turnDuration)
     : turnDuration;
   const lastFinal = finals[finals.length - 1];
-  const replyTimestamp = formatMessageTimestamp(
+  const replyTimestampMs =
     turn.completedAt ??
-      lastFinal?.completedAtMs ??
-      lastFinal?.startedAtMs ??
-      turn.startedAt,
-  );
+    lastFinal?.completedAtMs ??
+    lastFinal?.startedAtMs ??
+    turn.startedAt;
+  const replyTimestamp = formatMessageTimestamp(replyTimestampMs);
+  const replyTimestampIso =
+    replyTimestamp && typeof replyTimestampMs === "number"
+      ? new Date(replyTimestampMs).toISOString()
+      : undefined;
 
   const handleCopy = async () => {
-    if (!finalCopyText || !globalThis.navigator?.clipboard?.writeText) return;
-    try {
-      await globalThis.navigator.clipboard.writeText(finalCopyText);
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        globalThis.clearTimeout(copyTimerRef.current);
+    if (!finalCopyText) return;
+    let didCopy = false;
+    if (globalThis.navigator?.clipboard?.writeText) {
+      try {
+        await globalThis.navigator.clipboard.writeText(finalCopyText);
+        didCopy = true;
+      } catch {
+        // Fall through to execCommand fallback
       }
-      copyTimerRef.current = globalThis.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, 1800);
-    } catch {
-      // Clipboard API may reject in restricted contexts
     }
+    if (!didCopy && typeof document !== "undefined") {
+      try {
+        const helper = document.createElement("textarea");
+        helper.value = finalCopyText;
+        helper.setAttribute("readonly", "");
+        helper.style.position = "fixed";
+        helper.style.opacity = "0";
+        document.body.appendChild(helper);
+        helper.select();
+        didCopy = document.execCommand("copy");
+        document.body.removeChild(helper);
+      } catch {
+        // Ignore fallback failure in restricted environments
+      }
+    }
+    if (!didCopy || !mountedRef.current) return;
+    setCopied(true);
+    if (copyTimerRef.current !== null) {
+      globalThis.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = globalThis.setTimeout(() => {
+      if (mountedRef.current) {
+        setCopied(false);
+      }
+      copyTimerRef.current = null;
+    }, 1800);
   };
 
   return (
@@ -203,7 +246,10 @@ function CodexTurnInner({
       {showProcess ? (
         <details
           className="codex-ui-process"
-          open={turn.status === "inProgress"}
+          onToggle={(event) => {
+            setProcessOpen(event.currentTarget.open);
+          }}
+          open={processOpen}
         >
           <summary>
             <CodexRunStatus
@@ -291,7 +337,9 @@ function CodexTurnInner({
           <div className="codex-ui-turn-meta">
             {replyTimestamp ? (
               <>
-                <time>{replyTimestamp}</time>
+                <time dateTime={replyTimestampIso} suppressHydrationWarning>
+                  {replyTimestamp}
+                </time>
                 <span aria-hidden="true" className="codex-ui-turn-meta-sep">
                   ·
                 </span>

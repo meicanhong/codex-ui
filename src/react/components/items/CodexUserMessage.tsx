@@ -5,6 +5,7 @@ import {
   type CodexMarkdownTone,
   type CodexUiLabels,
   formatMessageTimestamp,
+  isRenderableImageSource,
 } from "../../presentation.js";
 
 export type CodexUserMessageProps = {
@@ -42,16 +43,26 @@ export function CodexUserMessage({
     config.renderMarkdown,
   );
   if (custom === undefined && !content) return null;
-  const timestamp = formatMessageTimestamp(
-    itemState.completedAtMs ?? itemState.startedAtMs ?? turn.startedAt,
-  );
+  const timestampMs =
+    itemState.completedAtMs ?? itemState.startedAtMs ?? turn.startedAt;
+  const timestamp = formatMessageTimestamp(timestampMs);
+  const timestampIso =
+    timestamp && typeof timestampMs === "number"
+      ? new Date(timestampMs).toISOString()
+      : undefined;
   return (
     <div className="codex-ui-user-group">
       <div className="codex-ui-user-message">
         {custom !== undefined ? custom : content}
       </div>
       {timestamp ? (
-        <time className="codex-ui-user-timestamp">{timestamp}</time>
+        <time
+          className="codex-ui-user-timestamp"
+          dateTime={timestampIso}
+          suppressHydrationWarning
+        >
+          {timestamp}
+        </time>
       ) : null}
     </div>
   );
@@ -77,6 +88,9 @@ function renderUserContent(
           ? [<div key={key}>{renderMarkdown(part.text, "answer")}</div>]
           : [];
       case "image":
+        if (!isRenderableImageSource(part.url)) {
+          return [<span key={key}>{localImagePrefix}</span>];
+        }
         return [
           <div className="codex-ui-user-image" key={key}>
             {renderImage(part.url, userImageAlt)}

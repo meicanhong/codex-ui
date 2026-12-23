@@ -173,8 +173,8 @@ export function CodexThreadProvider({
 }: CodexThreadProviderProps) {
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
-  const dynamicToolsRef = useRef(dynamicTools);
-  dynamicToolsRef.current = dynamicTools;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   const storeRef = useRef<ThreadStateStore | null>(null);
   if (!storeRef.current) {
@@ -202,9 +202,15 @@ export function CodexThreadProvider({
   const [skills, setSkills] = useState<CodexSkillOption[]>([]);
 
   const conversationIdRef = useRef<string | null>(initialConversationId);
+  const hasResetRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const activeTurnIdRef = useRef<string | null>(null);
   const backgroundTurnIdRef = useRef<string | null>(null);
+  const startingBackgroundTurnRef = useRef(false);
+  const stoppedControllersRef = useRef<WeakSet<AbortController>>(new WeakSet());
+  const loadThreadRef = useRef<
+    ((thread: string | CodexThreadReference) => Promise<boolean>) | null
+  >(null);
   const resumeEpochRef = useRef<number | null>(null);
   const resumeTokenRef = useRef(0);
   const loadEpochRef = useRef(0);
@@ -217,6 +223,7 @@ export function CodexThreadProvider({
       abortRef,
       activeTurnIdRef,
       backgroundTurnIdRef,
+      startingBackgroundTurnRef,
       mountedRef,
     }),
     [],
@@ -232,17 +239,14 @@ export function CodexThreadProvider({
     [store],
   );
 
-  const reportError = useCallback(
-    (value: unknown) => {
-      const nextError = toError(value);
-      if (mountedRef.current) {
-        setError(nextError);
-        onError?.(nextError);
-      }
-      return nextError;
-    },
-    [onError],
-  );
+  const reportError = useCallback((value: unknown) => {
+    const nextError = toError(value);
+    if (mountedRef.current) {
+      setError(nextError);
+      onErrorRef.current?.(nextError);
+    }
+    return nextError;
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     setStatusLoading(true);
@@ -284,7 +288,11 @@ export function CodexThreadProvider({
   }, [transport]);
 
   const resumeBackgroundTurn = useCallback(
-    async (conversationId: string, expectedEpoch?: number) => {
+    async (
+      conversationId: string,
+      expectedEpoch?: number,
+      options?: { onIdle?: () => void },
+    ) => {
       const targetEpoch = expectedEpoch ?? loadEpochRef.current;
       if (
         transport.capabilities.backgroundTurns !== true ||
@@ -303,12 +311,15 @@ export function CodexThreadProvider({
           conversationId,
         });
         if (
-          !backgroundTurn ||
           !mountedRef.current ||
           abortRef.current ||
           resumeTokenRef.current !== token ||
           loadEpochRef.current !== targetEpoch
         ) {
+          return false;
+        }
+        if (!backgroundTurn) {
+          options?.onIdle?.();
           return false;
         }
         const controller = new AbortController();
@@ -318,6 +329,7 @@ export function CodexThreadProvider({
         setRunning(true);
         setError(null);
         const subscribe = transport.subscribeBackgroundTurn;
+        const afterSequence = getLatestSequence(store.getState());
         void runTurnStream({
           controller,
           dispatch,
@@ -332,6 +344,7 @@ export function CodexThreadProvider({
               {
                 conversationId,
                 turnId: backgroundTurn.turnId,
+                ...(afterSequence !== undefined ? { afterSequence } : {}),
               },
               { signal: controller.signal },
             ),
@@ -370,6 +383,7 @@ export function CodexThreadProvider({
       mountedRef.current = false;
       loadEpochRef.current += 1;
       loadActiveRef.current = false;
+      startingBackgroundTurnRef.current = false;
       abortRef.current?.abort();
     };
   }, []);
@@ -383,9 +397,16 @@ export function CodexThreadProvider({
       return;
     }
     didAutoResumeRef.current = true;
-    if (!abortRef.current && !loadActiveRef.current) {
+    if (
+      !abortRef.current &&
+      !loadActiveRef.current &&
+      conversationIdRef.current === initialConversationId
+    ) {
       void resumeBackgroundTurn(initialConversationId, loadEpochRef.current);
     }
+    return () => {
+      didAutoResumeRef.current = false;
+    };
   }, [
     initialConversationId,
     resumeBackgroundTurn,
@@ -402,19 +423,29 @@ export function CodexThreadProvider({
     const handleOnline = () => {
       const conversationId = conversationIdRef.current;
       if (!conversationId || abortRef.current || loadActiveRef.current) return;
-      void resumeBackgroundTurn(conversationId, loadEpochRef.current);
+      const epoch = loadEpochRef.current;
+      void resumeBackgroundTurn(conversationId, epoch, {
+        onIdle: () => {
+          if (
+            !mountedRef.current ||
+            abortRef.current ||
+            loadActiveRef.current ||
+            loadEpochRef.current !== epoch ||
+            conversationIdRef.current !== conversationId ||
+            transport.capabilities.loadThread !== true
+          ) {
+            return;
+          }
+          const threadId = store.getState().threadId ?? conversationId;
+          void loadThreadRef.current?.({ conversationId, threadId });
+        },
+      });
     };
     window.addEventListener("online", handleOnline);
     return () => {
       window.removeEventListener("online", handleOnline);
     };
-  }, [resumeBackgroundTurn, transport.capabilities.backgroundTurns]);
-
-  useEffect(() => {
-    if (initialConversationId) {
-      void resumeBackgroundTurn(initialConversationId);
-    }
-  }, [initialConversationId, resumeBackgroundTurn]);
+  }, [resumeBackgroundTurn, store, transport.capabilities]);
 
   const sendMessage = useCallback(
     async (
@@ -436,12 +467,20 @@ export function CodexThreadProvider({
         );
       }
 
+      resumeTokenRef.current += 1;
+      resumeEpochRef.current = null;
+
       const controller = new AbortController();
+      const canFallbackInitialThreadId =
+        !hasResetRef.current &&
+        conversationIdRef.current === initialConversationId;
       const conversationId =
         conversationIdRef.current ??
         (createConversationId ?? createThreadId ?? createDefaultId)();
       conversationIdRef.current = conversationId;
-      const threadId = store.getState().threadId ?? initialThreadId;
+      const threadId =
+        store.getState().threadId ??
+        (canFallbackInitialThreadId ? initialThreadId : null);
       abortRef.current = controller;
       setRunning(true);
       setActiveTurnId(null);
@@ -472,15 +511,39 @@ export function CodexThreadProvider({
             transport.startBackgroundTurn &&
             transport.subscribeBackgroundTurn
           ) {
-            const backgroundTurn = await transport.startBackgroundTurn(
-              request,
-              { signal: controller.signal },
-            );
-            backgroundTurnIdRef.current = backgroundTurn.turnId;
-            return transport.subscribeBackgroundTurn(
-              { conversationId, turnId: backgroundTurn.turnId },
-              { signal: controller.signal },
-            );
+            startingBackgroundTurnRef.current = true;
+            try {
+              const backgroundTurn = await transport.startBackgroundTurn(
+                request,
+                { signal: controller.signal },
+              );
+              if (
+                controller.signal.aborted ||
+                abortRef.current !== controller
+              ) {
+                if (
+                  stoppedControllersRef.current.has(controller) &&
+                  transport.interruptBackgroundTurn
+                ) {
+                  void transport
+                    .interruptBackgroundTurn({
+                      conversationId,
+                      turnId: backgroundTurn.turnId,
+                    })
+                    .catch(() => {});
+                }
+                return emptyEnvelopeStream();
+              }
+              backgroundTurnIdRef.current = backgroundTurn.turnId;
+              return transport.subscribeBackgroundTurn(
+                { conversationId, turnId: backgroundTurn.turnId },
+                { signal: controller.signal },
+              );
+            } finally {
+              if (abortRef.current === controller) {
+                startingBackgroundTurnRef.current = false;
+              }
+            }
           }
           return transport.startTurn(request, { signal: controller.signal });
         },
@@ -490,6 +553,7 @@ export function CodexThreadProvider({
       createConversationId,
       createThreadId,
       dispatch,
+      initialConversationId,
       initialThreadId,
       reportError,
       runnerRefs,
@@ -541,15 +605,18 @@ export function CodexThreadProvider({
         });
       }
 
+      const epoch = loadEpochRef.current;
       setError(null);
       try {
         await transport.steerTurn(
           { threadId, expectedTurnId, input },
           { signal: abortRef.current.signal },
         );
-        return true;
+        return mountedRef.current && loadEpochRef.current === epoch;
       } catch (value) {
-        reportError(value);
+        if (mountedRef.current && loadEpochRef.current === epoch) {
+          reportError(value);
+        }
         return false;
       }
     },
@@ -561,6 +628,7 @@ export function CodexThreadProvider({
     if (!controller) return;
     abortRef.current = null;
     backgroundTurnIdRef.current = null;
+    startingBackgroundTurnRef.current = false;
     activeTurnIdRef.current = null;
     controller.abort();
     if (mountedRef.current) {
@@ -572,12 +640,15 @@ export function CodexThreadProvider({
   const stop = useCallback(async () => {
     const controller = abortRef.current;
     if (!controller) return;
+    const epoch = loadEpochRef.current;
     const currentState = store.getState();
     const threadId = currentState.threadId;
     const turnId = activeTurnIdRef.current ?? findRunningTurnId(currentState);
     const backgroundTurnId = backgroundTurnIdRef.current;
     const conversationId = conversationIdRef.current;
+    stoppedControllersRef.current.add(controller);
     abortRef.current = null;
+    startingBackgroundTurnRef.current = false;
     controller.abort();
     backgroundTurnIdRef.current = null;
     activeTurnIdRef.current = null;
@@ -600,7 +671,7 @@ export function CodexThreadProvider({
       void transport
         .interruptBackgroundTurn({ conversationId, turnId: backgroundTurnId })
         .catch((value) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || loadEpochRef.current !== epoch) return;
           const nextError = reportError(value);
           dispatch({
             kind: "transportError",
@@ -615,7 +686,7 @@ export function CodexThreadProvider({
       void Promise.resolve()
         .then(() => transport.interruptTurn({ threadId, turnId }))
         .catch((value) => {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || loadEpochRef.current !== epoch) return;
           const nextError = reportError(value);
           dispatch({
             kind: "transportError",
@@ -634,7 +705,8 @@ export function CodexThreadProvider({
       if (abortRef.current) {
         if (
           transport.capabilities.backgroundTurns === true &&
-          backgroundTurnIdRef.current !== null
+          (backgroundTurnIdRef.current !== null ||
+            startingBackgroundTurnRef.current)
         ) {
           detachActiveStream();
         } else {
@@ -662,6 +734,7 @@ export function CodexThreadProvider({
           conversationId: reference.conversationId,
         });
         if (!mountedRef.current || loadEpochRef.current !== epoch) return false;
+        hasResetRef.current = true;
         conversationIdRef.current = reference.conversationId;
         dispatch({ kind: "resetThread", threadId: reference.threadId });
         for (const event of events) dispatch(event);
@@ -687,6 +760,7 @@ export function CodexThreadProvider({
       transport,
     ],
   );
+  loadThreadRef.current = loadThread;
 
   const resetThread = useCallback(
     (thread: CodexThreadReference | null = null) => {
@@ -694,7 +768,8 @@ export function CodexThreadProvider({
       if (abortRef.current) {
         if (
           transport.capabilities.backgroundTurns === true &&
-          backgroundTurnIdRef.current !== null
+          (backgroundTurnIdRef.current !== null ||
+            startingBackgroundTurnRef.current)
         ) {
           detachActiveStream();
         } else {
@@ -702,6 +777,7 @@ export function CodexThreadProvider({
         }
       }
       loadEpochRef.current += 1;
+      hasResetRef.current = true;
       conversationIdRef.current = thread?.conversationId ?? null;
       dispatch({ kind: "resetThread", threadId: thread?.threadId ?? null });
       setError(null);
@@ -712,6 +788,7 @@ export function CodexThreadProvider({
 
   const respondToApproval = useCallback(
     async (requestId: string | number, decision: CodexApprovalDecision) => {
+      const epoch = loadEpochRef.current;
       setError(null);
       try {
         const approval = store.getState().approvalsById[String(requestId)];
@@ -736,6 +813,7 @@ export function CodexThreadProvider({
           method: approval.method,
           decision,
         });
+        if (!mountedRef.current || loadEpochRef.current !== epoch) return false;
         dispatch({
           kind: "approvalResolved",
           requestId,
@@ -744,7 +822,9 @@ export function CodexThreadProvider({
         });
         return true;
       } catch (value) {
-        reportError(value);
+        if (mountedRef.current && loadEpochRef.current === epoch) {
+          reportError(value);
+        }
         return false;
       }
     },
@@ -753,6 +833,7 @@ export function CodexThreadProvider({
 
   const respondToServerRequest = useCallback(
     async (requestId: string | number, result: CodexJsonValue) => {
+      const epoch = loadEpochRef.current;
       setError(null);
       try {
         const request = store.getState().serverRequestsById[String(requestId)];
@@ -767,6 +848,7 @@ export function CodexThreadProvider({
           method: request.method,
           result,
         });
+        if (!mountedRef.current || loadEpochRef.current !== epoch) return false;
         dispatch({
           kind: "serverRequestResponded",
           requestId,
@@ -774,7 +856,9 @@ export function CodexThreadProvider({
         });
         return true;
       } catch (value) {
-        reportError(value);
+        if (mountedRef.current && loadEpochRef.current === epoch) {
+          reportError(value);
+        }
         return false;
       }
     },
@@ -782,7 +866,7 @@ export function CodexThreadProvider({
   );
 
   useEffect(() => {
-    const tools = dynamicToolsRef.current;
+    const tools = dynamicTools;
     if (!tools) return;
     for (const request of Object.values(state.serverRequestsById)) {
       if (request.status !== "pending" || request.method !== "item/tool/call") {
@@ -812,23 +896,30 @@ export function CodexThreadProvider({
 
       void Promise.resolve()
         .then(() => handler(args, context))
-        .then((result) => {
+        .then(async (result) => {
           if (!mountedRef.current || loadEpochRef.current !== epoch) return;
-          return respondToServerRequest(request.requestId, {
+          const ok = await respondToServerRequest(request.requestId, {
             contentItems: result.contentItems,
             success: result.success,
           });
+          if (!ok) {
+            handledDynamicToolIdsRef.current.delete(requestKey);
+          }
         })
-        .catch((value) => {
+        .catch(async (value) => {
           if (!mountedRef.current || loadEpochRef.current !== epoch) return;
           const nextError = reportError(value);
-          return respondToServerRequest(request.requestId, {
+          const ok = await respondToServerRequest(request.requestId, {
             contentItems: [{ type: "inputText", text: nextError.message }],
             success: false,
           });
+          if (!ok) {
+            handledDynamicToolIdsRef.current.delete(requestKey);
+          }
         });
     }
   }, [
+    dynamicTools,
     reportError,
     respondToServerRequest,
     state.serverRequestsById,
@@ -917,3 +1008,15 @@ export function useCodexThread(): CodexThreadController {
   const actions = useCodexThreadActions();
   return useMemo(() => ({ ...actions, state }), [actions, state]);
 }
+
+function getLatestSequence(state: CodexThreadState): number | undefined {
+  let max = 0;
+  for (const seq of Object.values(state.latestSequenceByStream)) {
+    if (typeof seq === "number" && Number.isFinite(seq) && seq > max) {
+      max = seq;
+    }
+  }
+  return max > 0 ? max : undefined;
+}
+
+async function* emptyEnvelopeStream(): AsyncIterable<never> {}

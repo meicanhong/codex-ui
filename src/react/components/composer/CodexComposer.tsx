@@ -3,6 +3,7 @@
 import {
   type FormEvent,
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -20,8 +21,17 @@ import {
   useImageAttachments,
 } from "./useImageAttachments.js";
 
-const SKILL_TRIGGER_PATTERN = /(?:^|\s)([/$]([^\s]*))$/;
+const SKILL_TRIGGER_PATTERN = /(?:^|\s)((?:\/[^\s/]*|\$(?![0-9])[^\s]*))$/;
 const MAX_VISIBLE_SKILLS = 12;
+const MAX_TEXTAREA_HEIGHT = 160;
+const SUPPORTS_FIELD_SIZING =
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("field-sizing", "content");
+
+function isComposingEvent(event: KeyboardEvent<HTMLElement>) {
+  return event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+}
 
 export type CodexComposerProps = {
   className?: string;
@@ -52,12 +62,14 @@ export function CodexComposer({
   } = useCodexThreadActions();
   const { labels } = useCodexUiConfig({ labels: labelOverrides });
   const [message, setMessage] = useState("");
+  const [cursorPosition, setCursorPosition] = useState(0);
   const [selectedSkills, setSelectedSkills] = useState<CodexSkillInput[]>([]);
   const [manualMenuOpen, setManualMenuOpen] = useState(false);
   const [dismissedTrigger, setDismissedTrigger] = useState<string | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const skillMenuListRef = useRef<HTMLDivElement | null>(null);
 
   const imageInputEnabled = capabilities.imageInput === true;
   const canSteer =
@@ -72,11 +84,16 @@ export function CodexComposer({
   );
   const hasSkills = availableSkills.length > 0;
 
+  const effectiveCursor = Math.min(cursorPosition, message.length);
+  const textBeforeCursor = message.slice(0, effectiveCursor);
   const triggerMatch =
-    hasSkills && !inputDisabled ? message.match(SKILL_TRIGGER_PATTERN) : null;
+    hasSkills && !inputDisabled
+      ? textBeforeCursor.match(SKILL_TRIGGER_PATTERN)
+      : null;
   const triggerToken = triggerMatch?.[1] ?? null;
-  const triggerQuery = triggerMatch?.[2] ?? "";
-  const isTriggerActive = triggerToken !== null && dismissedTrigger !== message;
+  const triggerQuery = triggerToken ? triggerToken.slice(1) : "";
+  const isTriggerActive =
+    triggerToken !== null && dismissedTrigger !== textBeforeCursor;
   const isSkillMenuOpen =
     hasSkills && !inputDisabled && (manualMenuOpen || isTriggerActive);
 
@@ -107,19 +124,51 @@ export function CodexComposer({
     [selectedSkills],
   );
 
+  const closeSkillMenu = useCallback(() => {
+    setManualMenuOpen(false);
+    if (triggerToken !== null) {
+      setDismissedTrigger(textBeforeCursor);
+    }
+  }, [textBeforeCursor, triggerToken]);
+
   useEffect(() => {
-    if (!manualMenuOpen) return;
+    if (!isSkillMenuOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target;
       if (target instanceof Node && !formRef.current?.contains(target)) {
-        setManualMenuOpen(false);
+        closeSkillMenu();
       }
     };
     document.addEventListener("pointerdown", handlePointerDown);
     return () => {
       document.removeEventListener("pointerdown", handlePointerDown);
     };
-  }, [manualMenuOpen]);
+  }, [closeSkillMenu, isSkillMenuOpen]);
+
+  useEffect(() => {
+    if (!isSkillMenuOpen) return;
+    const activeOption = skillMenuListRef.current?.children[activeIndex];
+    if (
+      activeOption instanceof HTMLElement &&
+      typeof activeOption.scrollIntoView === "function"
+    ) {
+      activeOption.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeIndex, isSkillMenuOpen]);
+
+  useEffect(() => {
+    if (SUPPORTS_FIELD_SIZING) return;
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    if (!message) {
+      textarea.style.height = "";
+      return;
+    }
+    textarea.style.height = "auto";
+    if (textarea.scrollHeight > 0) {
+      textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
+    }
+  }, [message]);
 
   const {
     clearImages,
@@ -146,13 +195,6 @@ export function CodexComposer({
     Boolean(message.trim()) || images.length > 0 || selectedSkills.length > 0;
   const canSubmit = hasContent && !inputDisabled;
 
-  const closeSkillMenu = () => {
-    setManualMenuOpen(false);
-    if (triggerToken !== null) {
-      setDismissedTrigger(message);
-    }
-  };
-
   const selectSkill = (skill: CodexSkillOption) => {
     setSelectedSkills((current) =>
       current.some((item) => item.path === skill.path)
@@ -160,11 +202,13 @@ export function CodexComposer({
         : [...current, { name: skill.name, path: skill.path }],
     );
     if (isTriggerActive && triggerToken !== null) {
-      setMessage((current) =>
-        current.endsWith(triggerToken)
-          ? current.slice(0, current.length - triggerToken.length)
-          : current,
-      );
+      const start = Math.max(0, effectiveCursor - triggerToken.length);
+      const nextMessage = `${message.slice(0, start)}${message.slice(effectiveCursor)}`;
+      setMessage(nextMessage);
+      setCursorPosition(start);
+      queueMicrotask(() => {
+        textareaRef.current?.setSelectionRange(start, start);
+      });
     }
     setManualMenuOpen(false);
     setDismissedTrigger(null);
@@ -197,6 +241,7 @@ export function CodexComposer({
     const submittedSkills = selectedSkills;
     const steering = canSteer;
     setMessage("");
+    setCursorPosition(0);
     clearImages();
     setSelectedSkills([]);
     setManualMenuOpen(false);
@@ -207,6 +252,7 @@ export function CodexComposer({
         : await sendMessage(submitted, submittedImages, submittedSkills);
       if (!sent) {
         setMessage((current) => (current === "" ? submitted : current));
+        setCursorPosition(submitted.length);
         restoreImagesIfEmpty(submittedImages);
         setSelectedSkills((current) =>
           current.length === 0 ? submittedSkills : current,
@@ -214,6 +260,7 @@ export function CodexComposer({
       }
     } catch {
       setMessage((current) => (current === "" ? submitted : current));
+      setCursorPosition(submitted.length);
       restoreImagesIfEmpty(submittedImages);
       setSelectedSkills((current) =>
         current.length === 0 ? submittedSkills : current,
@@ -222,7 +269,7 @@ export function CodexComposer({
   };
 
   const onFormKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isComposingEvent(event)) return;
     if (isSkillMenuOpen && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -231,46 +278,48 @@ export function CodexComposer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isComposingEvent(event)) return;
     if (isSkillMenuOpen) {
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        if (filteredSkills.length > 0) {
-          setHighlightedIndex(
-            (current) => (current + 1) % filteredSkills.length,
-          );
-        }
-        return;
-      }
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        if (filteredSkills.length > 0) {
-          setHighlightedIndex(
-            (current) =>
-              (current - 1 + filteredSkills.length) % filteredSkills.length,
-          );
-        }
-        return;
-      }
-      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
-        const chosen = filteredSkills[activeIndex];
-        if (chosen) {
-          event.preventDefault();
-          selectSkill(chosen);
-          return;
-        }
-      }
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         closeSkillMenu();
         return;
       }
+      if (filteredSkills.length > 0) {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          setHighlightedIndex(
+            (current) => (current + 1) % filteredSkills.length,
+          );
+          return;
+        }
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          setHighlightedIndex(
+            (current) =>
+              (current - 1 + filteredSkills.length) % filteredSkills.length,
+          );
+          return;
+        }
+        if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+          const chosen = filteredSkills[activeIndex];
+          if (chosen) {
+            event.preventDefault();
+            selectSkill(chosen);
+            return;
+          }
+        }
+      }
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void submit();
     }
+  };
+
+  const syncCursor = (target: HTMLTextAreaElement) => {
+    setCursorPosition(target.selectionStart ?? target.value.length);
   };
 
   const placeholder = canSteer
@@ -305,7 +354,7 @@ export function CodexComposer({
             {labels.skillsMenuTitle ?? "Skills"}
           </div>
           {filteredSkills.length > 0 ? (
-            <div className="codex-ui-skill-menu-list">
+            <div className="codex-ui-skill-menu-list" ref={skillMenuListRef}>
               {filteredSkills.map((skill, index) => {
                 const isActive = index === activeIndex;
                 const isSelected = selectedSkillPaths.has(skill.path);
@@ -418,11 +467,15 @@ export function CodexComposer({
         maxLength={maxLength}
         onChange={(event) => {
           setMessage(event.target.value);
+          syncCursor(event.target);
           setDismissedTrigger(null);
           setHighlightedIndex(0);
         }}
+        onClick={(event) => syncCursor(event.currentTarget)}
         onKeyDown={onKeyDown}
+        onKeyUp={(event) => syncCursor(event.currentTarget)}
         onPaste={onPaste}
+        onSelect={(event) => syncCursor(event.currentTarget)}
         placeholder={placeholder}
         ref={textareaRef}
         rows={2}

@@ -166,6 +166,9 @@ export function formatMessageTimestamp(
     return null;
   }
   const date = new Date(timestampMs);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
@@ -185,9 +188,12 @@ export function formatStepDuration(durationMs: number) {
   return formatDuration(durationMs);
 }
 
+const SAFE_DATA_IMAGE_PATTERN = /^data:image\/(?:png|jpeg|jpg|webp|gif|avif);/i;
+
 export function isRenderableImageSource(value: string) {
+  if (!value) return false;
   return (
-    value.startsWith("data:image/") ||
+    SAFE_DATA_IMAGE_PATTERN.test(value) ||
     value.startsWith("blob:") ||
     value.startsWith("https://") ||
     value.startsWith("http://")
@@ -235,7 +241,7 @@ function summarizeCommand(command: string): string | null {
   const trimmed = command.trim();
   if (!trimmed) return null;
   const unwrapped = trimmed.replace(
-    /^(?:\/(?:usr\/)?bin\/(?:zsh|bash|sh)\s+-(?:l?c)\s+)(["'])(.*)\1$/s,
+    /^(?:(?:\/usr\/bin\/env\s+|\/(?:usr\/)?bin\/)(?:zsh|bash|sh)\s+-(?:l?c)\s+)(["'])(.*)\1$/s,
     "$2",
   );
   const singleLine = unwrapped.replace(/\s+/g, " ").trim();
@@ -244,8 +250,11 @@ function summarizeCommand(command: string): string | null {
 }
 
 function summarizeFilePaths(paths: string[]): string | null {
-  if (paths.length === 0) return null;
-  const names = paths.map((entry) => entry.split("/").pop() || entry);
+  const names = paths
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => entry.split(/[\\/]/).pop() || entry);
+  if (names.length === 0) return null;
   if (names.length <= 2) return names.join(", ");
   return `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
 }

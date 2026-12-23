@@ -298,6 +298,7 @@ export const zhCNCodexLabels: {
       dynamicToolRunning: (tool) => `正在调用 ${tool}`,
       dynamicToolCompleted: (tool) => `已调用 ${tool}`,
       dynamicToolFailed: (tool) => `${tool} 调用失败`,
+      functionCallOutput: (name) => `${name} 输出`,
       collabAgentRunning: "正在协同代理",
       collabAgentCompleted: "已完成代理协同",
       collabAgentFailed: "代理协同失败",

@@ -65,6 +65,9 @@ export function CodexSessionProvider({
   const sessionsRef = useRef<CodexSession[]>(sessions);
   const didAutoLoadRef = useRef(false);
   const wasRunningRef = useRef(thread.running);
+  const wasRunningSessionIdRef = useRef<string | null>(null);
+  const switchingSessionRef = useRef(false);
+  const listRefreshEpochRef = useRef(0);
 
   useEffect(() => {
     activeRef.current = activeSession;
@@ -72,9 +75,10 @@ export function CodexSessionProvider({
 
   const updateSessions = useCallback(
     (updater: (current: CodexSession[]) => CodexSession[]) => {
+      listRefreshEpochRef.current += 1;
       const next = updater(sessionsRef.current);
       sessionsRef.current = next;
-      setSessions((current) => updater(current));
+      setSessions(next);
       return next;
     },
     [],
@@ -102,16 +106,24 @@ export function CodexSessionProvider({
         );
         return false;
       }
-      const loaded = await thread.loadThread({
-        conversationId: session.id,
-        threadId: session.threadId,
-      });
-      if (!loaded || !mountedRef.current) return false;
-      activeRef.current = session;
-      setActiveSession(session);
-      setError(null);
-      onSessionChange?.(session);
-      return true;
+      switchingSessionRef.current = true;
+      try {
+        const loaded = await thread.loadThread({
+          conversationId: session.id,
+          threadId: session.threadId,
+        });
+        if (!loaded || !mountedRef.current) return false;
+        const latest =
+          sessionsRef.current.find((entry) => entry.id === session.id) ??
+          session;
+        activeRef.current = latest;
+        setActiveSession(latest);
+        setError(null);
+        onSessionChange?.(latest);
+        return true;
+      } finally {
+        switchingSessionRef.current = false;
+      }
     },
     [onSessionChange, reportError, thread],
   );
@@ -166,7 +178,7 @@ export function CodexSessionProvider({
         null;
       if (preferred) return activate(preferred);
       if (autoCreate) return createSession();
-      thread.resetThread();
+      if (!thread.resetThread()) return false;
       activeRef.current = null;
       setActiveSession(null);
       onSessionChange?.(null);
@@ -202,24 +214,48 @@ export function CodexSessionProvider({
   }, [autoLoad, refreshSessions]);
 
   useEffect(() => {
-    const turnCompleted = wasRunningRef.current && !thread.running;
+    const currentSessionId = activeSession?.id ?? null;
+    const turnCompleted =
+      wasRunningRef.current &&
+      !thread.running &&
+      !switchingSessionRef.current &&
+      currentSessionId !== null &&
+      wasRunningSessionIdRef.current === currentSessionId;
     wasRunningRef.current = thread.running;
+    wasRunningSessionIdRef.current = thread.running ? currentSessionId : null;
     if (!turnCompleted) return;
+    const refreshEpoch = listRefreshEpochRef.current + 1;
+    listRefreshEpochRef.current = refreshEpoch;
     void transport
       .listSessions({ includeArchived })
       .then((page) => {
-        if (!mountedRef.current) return;
+        if (
+          !mountedRef.current ||
+          listRefreshEpochRef.current !== refreshEpoch
+        ) {
+          return;
+        }
         const nextSessions = updateSessions(() => sortSessions(page.sessions));
         const nextActive =
           nextSessions.find(
             (session) => session.id === activeRef.current?.id,
           ) ?? null;
-        setActiveSession(nextActive);
-        activeRef.current = nextActive;
-        onSessionChange?.(nextActive);
+        if (nextActive) {
+          setActiveSession(nextActive);
+          activeRef.current = nextActive;
+          onSessionChange?.(nextActive);
+        }
       })
-      .catch(reportError);
+      .catch((value) => {
+        if (
+          mountedRef.current &&
+          listRefreshEpochRef.current === refreshEpoch
+        ) {
+          reportError(value);
+        }
+      });
   }, [
+    activeSession?.id,
     includeArchived,
     onSessionChange,
     reportError,
@@ -281,7 +317,7 @@ export function CodexSessionProvider({
       if (activeRef.current?.id !== sessionId) return true;
       const next = nextSessions.find((entry) => !entry.archived) ?? null;
       if (next) return activate(next);
-      thread.resetThread();
+      if (!thread.resetThread()) return false;
       activeRef.current = null;
       setActiveSession(null);
       onSessionChange?.(null);

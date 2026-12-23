@@ -1,15 +1,23 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, memo, useEffect, useRef, useState } from "react";
 import type { CodexSession } from "../../../transport/index.js";
 import type { CodexSessionLabels } from "../../presentation.js";
 import { SessionIcon } from "../icons/Icons.js";
+
+const sessionTimeFormatter = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 export type SessionRowProps = {
   session: CodexSession;
   active: boolean;
   actionsOpen: boolean;
   labels: CodexSessionLabels;
+  disabled?: boolean;
   renaming?: boolean;
   deletePending: boolean;
   onSelect?: () => void;
@@ -23,17 +31,21 @@ export type SessionRowProps = {
   onToggleActions: () => void;
 };
 
-export function SessionRow(props: SessionRowProps) {
+export const SessionRow = memo(function SessionRow(props: SessionRowProps) {
   const [title, setTitle] = useState(props.session.title);
+  const renameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!props.renaming) {
+    if (props.renaming) {
+      renameInputRef.current?.focus();
+    } else {
       setTitle(props.session.title);
     }
   }, [props.renaming, props.session.title]);
 
   const submitRename = (event: FormEvent) => {
     event.preventDefault();
+    if (props.disabled) return;
     props.onRename?.(title);
   };
 
@@ -43,19 +55,26 @@ export function SessionRow(props: SessionRowProps) {
         <form className="codex-ui-session-rename" onSubmit={submitRename}>
           <input
             aria-label={props.labels.rename}
+            disabled={props.disabled}
             maxLength={80}
             onChange={(event) => setTitle(event.target.value)}
+            ref={renameInputRef}
             value={title}
           />
-          <button className="codex-ui-session-save" type="submit">
+          <button
+            className="codex-ui-session-save"
+            disabled={props.disabled}
+            type="submit"
+          >
             {props.labels.save}
           </button>
         </form>
       ) : (
         <div className="codex-ui-session-row-main">
           <button
+            aria-current={props.active ? "true" : undefined}
             className="codex-ui-session-main"
-            disabled={!props.onSelect}
+            disabled={!props.onSelect || props.disabled}
             onClick={props.onSelect}
             type="button"
           >
@@ -74,6 +93,7 @@ export function SessionRow(props: SessionRowProps) {
             aria-expanded={props.actionsOpen}
             aria-label={`${props.labels.moreActions}: ${props.session.title}`}
             className="codex-ui-session-more"
+            disabled={props.disabled}
             onClick={props.onToggleActions}
             type="button"
           >
@@ -87,6 +107,7 @@ export function SessionRow(props: SessionRowProps) {
           <div className="codex-ui-session-confirm-actions">
             <button
               className="codex-ui-session-action"
+              disabled={props.disabled}
               onClick={props.onCancelDelete}
               type="button"
             >
@@ -94,6 +115,7 @@ export function SessionRow(props: SessionRowProps) {
             </button>
             <button
               className="codex-ui-session-action is-danger"
+              disabled={props.disabled}
               onClick={props.onConfirmDelete}
               type="button"
             >
@@ -106,6 +128,7 @@ export function SessionRow(props: SessionRowProps) {
           {props.setRenaming ? (
             <button
               className="codex-ui-session-action"
+              disabled={props.disabled}
               onClick={props.setRenaming}
               type="button"
             >
@@ -115,6 +138,7 @@ export function SessionRow(props: SessionRowProps) {
           {props.onArchive ? (
             <button
               className="codex-ui-session-action"
+              disabled={props.disabled}
               onClick={props.onArchive}
               type="button"
             >
@@ -124,6 +148,7 @@ export function SessionRow(props: SessionRowProps) {
           {props.onRestore ? (
             <button
               className="codex-ui-session-action"
+              disabled={props.disabled}
               onClick={props.onRestore}
               type="button"
             >
@@ -132,6 +157,7 @@ export function SessionRow(props: SessionRowProps) {
           ) : null}
           <button
             className="codex-ui-session-action is-danger"
+            disabled={props.disabled}
             onClick={props.onDelete}
             type="button"
           >
@@ -141,13 +167,8 @@ export function SessionRow(props: SessionRowProps) {
       ) : null}
     </div>
   );
-}
+});
 
 function formatSessionTime(timestamp: number) {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(timestamp));
+  return sessionTimeFormatter.format(new Date(timestamp));
 }

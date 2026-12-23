@@ -33,6 +33,7 @@ export function CodexApproval({
   const { labels } = useCodexUiConfig({ labels: labelOverrides });
   const [resolving, setResolving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const resolvingRef = useRef(false);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -44,7 +45,8 @@ export function CodexApproval({
 
   const contextDetails = getApprovalContextDetails(approval, itemState, labels);
   const decide = async (decision: CodexApprovalDecision) => {
-    if (!enabled || resolving) return;
+    if (!enabled || resolvingRef.current) return;
+    resolvingRef.current = true;
     setResolving(true);
     setFailed(false);
     try {
@@ -57,6 +59,7 @@ export function CodexApproval({
         setFailed(true);
       }
     } finally {
+      resolvingRef.current = false;
       if (mountedRef.current) {
         setResolving(false);
       }

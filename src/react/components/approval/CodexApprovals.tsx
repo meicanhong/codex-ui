@@ -65,6 +65,7 @@ export function CodexApprovals({
         if (request.method === "item/tool/requestUserInput") {
           return (
             <CodexUserInputRequest
+              enabled={transport.capabilities.serverRequests}
               key={String(request.requestId)}
               labels={labels}
               onRespond={respond}

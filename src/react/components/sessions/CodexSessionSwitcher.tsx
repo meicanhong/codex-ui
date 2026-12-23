@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useCodexSessions } from "../../context/session-context.js";
 import { useCodexThreadActions } from "../../context/thread-context.js";
 import {
@@ -29,33 +29,56 @@ export function CodexSessionSwitcher({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [actionsId, setActionsId] = useState<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
   const active = controller.sessions.filter((session) => !session.archived);
   const archived = controller.sessions.filter((session) => session.archived);
   const switchBlocked =
     thread.running && thread.capabilities.backgroundTurns !== true;
+  const actionsDisabled = controller.mutating || controller.loading;
 
-  const closeDrawer = () => {
+  const closeDrawer = useCallback(() => {
     setOpen(false);
     setActionsId(null);
     setRenamingId(null);
     setDeleteId(null);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      closeButtonRef.current?.focus();
+    } else if (wasOpenRef.current) {
+      triggerRef.current?.focus();
+    }
+    wasOpenRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        setActionsId(null);
+      if (event.key !== "Escape") return;
+      if (renamingId !== null) {
+        event.preventDefault();
+        event.stopPropagation();
         setRenamingId(null);
-        setDeleteId(null);
+        return;
       }
+      if (deleteId !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        setDeleteId(null);
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      closeDrawer();
     };
     document.addEventListener("keydown", closeOnEscape);
     return () => {
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [open]);
+  }, [closeDrawer, deleteId, open, renamingId]);
 
   return (
     <div className={joinClassNames("codex-ui-session-switcher", className)}>
@@ -65,6 +88,7 @@ export function CodexSessionSwitcher({
         className={`codex-ui-session-trigger is-${triggerVariant}`}
         disabled={controller.loading}
         onClick={() => setOpen((value) => !value)}
+        ref={triggerRef}
         type="button"
       >
         {triggerVariant === "icon" ? (
@@ -95,6 +119,7 @@ export function CodexSessionSwitcher({
                 aria-label={labels.close}
                 className="codex-ui-session-close"
                 onClick={closeDrawer}
+                ref={closeButtonRef}
                 type="button"
               >
                 <SessionIcon name="close" />
@@ -103,7 +128,7 @@ export function CodexSessionSwitcher({
             <div className="codex-ui-session-drawer-body">
               <button
                 className="codex-ui-session-new"
-                disabled={controller.mutating || switchBlocked}
+                disabled={actionsDisabled || switchBlocked}
                 onClick={() =>
                   void controller.createSession().then((created) => {
                     if (created) closeDrawer();
@@ -129,15 +154,20 @@ export function CodexSessionSwitcher({
                       actionsOpen={actionsId === session.id}
                       active={session.id === controller.activeSession?.id}
                       deletePending={deleteId === session.id}
+                      disabled={actionsDisabled}
                       key={session.id}
                       labels={labels}
-                      onArchive={() =>
-                        void controller.archiveSession(session.id)
-                      }
+                      onArchive={() => {
+                        setActionsId(null);
+                        setDeleteId(null);
+                        void controller.archiveSession(session.id);
+                      }}
                       onCancelDelete={() => setDeleteId(null)}
-                      onConfirmDelete={() =>
-                        void controller.deleteSession(session.id)
-                      }
+                      onConfirmDelete={() => {
+                        setActionsId(null);
+                        setDeleteId(null);
+                        void controller.deleteSession(session.id);
+                      }}
                       onDelete={() => setDeleteId(session.id)}
                       onRename={(title) => {
                         setRenamingId(null);
@@ -177,16 +207,21 @@ export function CodexSessionSwitcher({
                         actionsOpen={actionsId === session.id}
                         active={false}
                         deletePending={deleteId === session.id}
+                        disabled={actionsDisabled}
                         key={session.id}
                         labels={labels}
                         onCancelDelete={() => setDeleteId(null)}
-                        onConfirmDelete={() =>
-                          void controller.deleteSession(session.id)
-                        }
+                        onConfirmDelete={() => {
+                          setActionsId(null);
+                          setDeleteId(null);
+                          void controller.deleteSession(session.id);
+                        }}
                         onDelete={() => setDeleteId(session.id)}
-                        onRestore={() =>
-                          void controller.unarchiveSession(session.id)
-                        }
+                        onRestore={() => {
+                          setActionsId(null);
+                          setDeleteId(null);
+                          void controller.unarchiveSession(session.id);
+                        }}
                         onToggleActions={() =>
                           setActionsId((current) =>
                             current === session.id ? null : session.id,
@@ -204,6 +239,7 @@ export function CodexSessionSwitcher({
             aria-label={labels.close}
             className="codex-ui-session-backdrop"
             onClick={closeDrawer}
+            tabIndex={-1}
             type="button"
           />
         </div>

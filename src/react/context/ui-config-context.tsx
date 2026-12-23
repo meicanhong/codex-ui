@@ -81,6 +81,21 @@ const defaultUiConfig: CodexUiConfig = {
 
 const CodexUiConfigContext = createContext<CodexUiConfig>(defaultUiConfig);
 
+function mergeUiLabels(
+  base: CodexUiLabels,
+  overrides: Partial<CodexUiLabels>,
+): CodexUiLabels {
+  const mergedToolActions =
+    base.toolActions || overrides.toolActions
+      ? { ...base.toolActions, ...overrides.toolActions }
+      : undefined;
+  return {
+    ...base,
+    ...overrides,
+    ...(mergedToolActions ? { toolActions: mergedToolActions } : {}),
+  };
+}
+
 export function CodexUiConfigProvider({
   children,
   getToolPresentation,
@@ -93,7 +108,7 @@ export function CodexUiConfigProvider({
   const parent = useContext(CodexUiConfigContext);
   const value = useMemo<CodexUiConfig>(
     () => ({
-      labels: labels ? { ...parent.labels, ...labels } : parent.labels,
+      labels: labels ? mergeUiLabels(parent.labels, labels) : parent.labels,
       renderMarkdown: renderMarkdown ?? parent.renderMarkdown,
       renderImage: renderImage ?? parent.renderImage,
       renderItem: renderItem ?? parent.renderItem,
@@ -121,27 +136,41 @@ export function useCodexUiConfig(
   overrides?: CodexUiConfigOverrides,
 ): CodexUiConfig {
   const inherited = useContext(CodexUiConfigContext);
+  const labels = overrides?.labels;
+  const renderMarkdown = overrides?.renderMarkdown;
+  const renderImage = overrides?.renderImage;
+  const renderItem = overrides?.renderItem;
+  const renderError = overrides?.renderError;
+  const getToolPresentation = overrides?.getToolPresentation;
+
   return useMemo(() => {
-    if (!overrides) return inherited;
+    if (
+      labels === undefined &&
+      renderMarkdown === undefined &&
+      renderImage === undefined &&
+      renderItem === undefined &&
+      renderError === undefined &&
+      getToolPresentation === undefined
+    ) {
+      return inherited;
+    }
     return {
-      labels: overrides.labels
-        ? { ...inherited.labels, ...overrides.labels }
+      labels: labels
+        ? mergeUiLabels(inherited.labels, labels)
         : inherited.labels,
-      renderMarkdown: overrides.renderMarkdown ?? inherited.renderMarkdown,
-      renderImage: overrides.renderImage ?? inherited.renderImage,
-      renderItem: overrides.renderItem ?? inherited.renderItem,
-      renderError: overrides.renderError ?? inherited.renderError,
-      getToolPresentation:
-        overrides.getToolPresentation ?? inherited.getToolPresentation,
+      renderMarkdown: renderMarkdown ?? inherited.renderMarkdown,
+      renderImage: renderImage ?? inherited.renderImage,
+      renderItem: renderItem ?? inherited.renderItem,
+      renderError: renderError ?? inherited.renderError,
+      getToolPresentation: getToolPresentation ?? inherited.getToolPresentation,
     };
   }, [
+    getToolPresentation,
     inherited,
-    overrides,
-    overrides?.getToolPresentation,
-    overrides?.labels,
-    overrides?.renderError,
-    overrides?.renderImage,
-    overrides?.renderItem,
-    overrides?.renderMarkdown,
+    labels,
+    renderError,
+    renderImage,
+    renderItem,
+    renderMarkdown,
   ]);
 }

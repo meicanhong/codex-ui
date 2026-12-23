@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useCodexUiConfig } from "../../context/ui-config-context.js";
 import { ExpandIcon, WidgetIcon } from "../icons/Icons.js";
@@ -13,6 +13,18 @@ export type CodexPreviewImageProps = {
 export function CodexPreviewImage({ alt, source }: CodexPreviewImageProps) {
   const { labels } = useCodexUiConfig();
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (open) {
+      closeButtonRef.current?.focus();
+    } else if (wasOpenRef.current) {
+      triggerRef.current?.focus();
+    }
+    wasOpenRef.current = open;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -39,6 +51,7 @@ export function CodexPreviewImage({ alt, source }: CodexPreviewImageProps) {
             aria-modal="true"
             className="codex-ui-lightbox"
             onClick={(event) => {
+              event.stopPropagation();
               if (event.target === event.currentTarget) setOpen(false);
             }}
             onKeyDown={(event) => {
@@ -52,7 +65,11 @@ export function CodexPreviewImage({ alt, source }: CodexPreviewImageProps) {
             <button
               aria-label={closeLabel}
               className="codex-ui-lightbox-close"
-              onClick={() => setOpen(false)}
+              onClick={(event) => {
+                event.stopPropagation();
+                setOpen(false);
+              }}
+              ref={closeButtonRef}
               title={closeLabel}
               type="button"
             >
@@ -76,6 +93,7 @@ export function CodexPreviewImage({ alt, source }: CodexPreviewImageProps) {
         aria-label={alt ? `${openLabel}: ${alt}` : openLabel}
         className="codex-ui-image-trigger"
         onClick={() => setOpen(true)}
+        ref={triggerRef}
         type="button"
       >
         <img

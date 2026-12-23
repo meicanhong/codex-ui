@@ -25,8 +25,12 @@ export function ToolIcon({ isMcpToolCall }: { isMcpToolCall: boolean }) {
   return (
     <span aria-hidden="true" className="codex-ui-tool-icon">
       {isMcpToolCall ? (
-        <svg className="codex-ui-tool-wrench" fill="none" viewBox="0 0 24 24">
-          <title>MCP tool</title>
+        <svg
+          aria-hidden="true"
+          className="codex-ui-tool-wrench"
+          fill="none"
+          viewBox="0 0 24 24"
+        >
           <path
             d="M14.7 6.3a4 4 0 0 0-4.7 5.1l-7.4 7.4a2.1 2.1 0 0 0 3 3l7.4-7.4a4 4 0 0 0 5.1-4.7l-2.4 2.4-3-3 2-2.4Z"
             stroke="currentColor"

@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import {
+  type CodexApprovalState,
   type CodexItemState,
   type CodexThreadState,
   type CodexTurnState,
@@ -17,11 +18,13 @@ import {
   type CodexUiLabels,
   joinClassNames,
 } from "../../presentation.js";
-import { selectApprovalHistory } from "../approval/approval-format.js";
+import { selectApprovalHistoryByMap } from "../approval/approval-format.js";
 import { CodexApprovalHistory } from "../approval/CodexApproval.js";
 import { SparkIcon } from "../icons/Icons.js";
 import { CodexRenderedError } from "./CodexError.js";
 import { CodexTurn } from "./CodexTurn.js";
+
+const EMPTY_APPROVALS: CodexApprovalState[] = [];
 
 export type CodexThreadViewProps = {
   state: CodexThreadState;
@@ -88,7 +91,31 @@ function CodexThreadViewInner({
 }) {
   const { labels } = useCodexUiConfig();
   const turns = selectTurns(state);
-  const approvalHistory = selectApprovalHistory(state);
+  const approvalHistory = useMemo(
+    () => selectApprovalHistoryByMap(state.approvalsById),
+    [state.approvalsById],
+  );
+  const { approvalsByTurnId, unscopedApprovals } = useMemo(() => {
+    const byTurn = new Map<string, CodexApprovalState[]>();
+    const unscoped: CodexApprovalState[] = [];
+    for (const approval of approvalHistory) {
+      if (
+        approval.turnId &&
+        Object.hasOwn(state.turnsById, approval.turnId) &&
+        state.turnsById[approval.turnId] !== undefined
+      ) {
+        const list = byTurn.get(approval.turnId);
+        if (list) {
+          list.push(approval);
+        } else {
+          byTurn.set(approval.turnId, [approval]);
+        }
+      } else {
+        unscoped.push(approval);
+      }
+    }
+    return { approvalsByTurnId: byTurn, unscopedApprovals: unscoped };
+  }, [approvalHistory, state.turnsById]);
 
   if (turns.length === 0) {
     const customEmpty = renderEmpty?.({ labels, state });
@@ -119,18 +146,11 @@ function CodexThreadViewInner({
     );
   }
 
-  const unscopedApprovals = approvalHistory.filter(
-    (approval) =>
-      !approval.turnId || state.turnsById[approval.turnId] === undefined,
-  );
-
   return (
     <div className={joinClassNames("codex-ui-thread", className)}>
       {turns.map((turn) => (
         <CodexTurn
-          approvals={approvalHistory.filter(
-            (approval) => approval.turnId === turn.id,
-          )}
+          approvals={approvalsByTurnId.get(turn.id) ?? EMPTY_APPROVALS}
           key={turn.id}
           now={now}
           turn={turn}

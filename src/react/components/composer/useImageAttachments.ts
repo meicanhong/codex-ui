@@ -4,6 +4,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type DragEvent,
+  useEffect,
   useRef,
   useState,
 } from "react";
@@ -34,12 +35,39 @@ export function useImageAttachments({
   const [imageError, setImageError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragDepthRef = useRef(0);
+  const generationRef = useRef(0);
   const imagesRef = useRef<PendingImage[]>(images);
   imagesRef.current = images;
   const imageInput = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!enabled) {
+      dragDepthRef.current = 0;
+      setIsDragging(false);
+    }
+  }, [enabled]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const resetDrag = () => {
+      dragDepthRef.current = 0;
+      setIsDragging(false);
+    };
+    window.addEventListener("dragend", resetDrag);
+    return () => {
+      window.removeEventListener("dragend", resetDrag);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      generationRef.current += 1;
+    };
+  }, []);
+
   const addImageFiles = async (files: File[]) => {
     if (!enabled || files.length === 0) return;
+    const generation = generationRef.current;
     setImageError(null);
     const availableSlots = Math.max(0, maxImages - imagesRef.current.length);
     if (files.length > availableSlots) {
@@ -61,16 +89,20 @@ export function useImageAttachments({
         continue;
       }
       try {
+        const url = await readFileAsDataUrl(file);
+        if (generationRef.current !== generation) return;
         pending.push({
           id: `${Date.now()}-${index}-${file.name}`,
           name: file.name,
-          url: await readFileAsDataUrl(file),
+          url,
           detail: "auto",
         });
       } catch {
+        if (generationRef.current !== generation) return;
         setImageError(labels.imageReadFailed(file.name));
       }
     }
+    if (generationRef.current !== generation) return;
     if (pending.length > 0) {
       setImages((current) => [...current, ...pending].slice(0, maxImages));
     }
@@ -83,9 +115,18 @@ export function useImageAttachments({
   };
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = Array.from(event.clipboardData.files).filter((file) =>
+    if (!enabled) return;
+    let files = Array.from(event.clipboardData?.files ?? []).filter((file) =>
       file.type.startsWith("image/"),
     );
+    if (files.length === 0 && event.clipboardData?.items) {
+      files = Array.from(event.clipboardData.items)
+        .filter((item) => item.kind === "file")
+        .map((item) => item.getAsFile())
+        .filter((file): file is File =>
+          Boolean(file?.type.startsWith("image/")),
+        );
+    }
     if (files.length === 0) return;
     event.preventDefault();
     void addImageFiles(files);
@@ -129,6 +170,7 @@ export function useImageAttachments({
   };
 
   const clearImages = () => {
+    generationRef.current += 1;
     setImages([]);
     setImageError(null);
   };
