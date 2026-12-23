@@ -1,60 +1,81 @@
+<div align="center">
+
 # @customer-ai/codex-ui
 
-可复用的 Codex App Server 前端包。它把协议归并、SSE 传输、React 状态和默认 UI 从宿主项目中拆开，企微、后台系统或独立 Web 应用只需要提供接口地址与业务插槽。
+可直接嵌入业务网站、内部后台与企微侧边栏的 Codex AI 助手前端组件库。
 
-## 边界
+![Codex App Server 0.179.0](https://img.shields.io/badge/Codex_App_Server-0.179.0-111827)
+![React >= 18.2](https://img.shields.io/badge/React-%3E%3D18.2-007aff)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178c6)
+![Zero Tailwind](https://img.shields.io/badge/CSS-Zero_Tailwind-16a34a)
 
-- `core`：App Server 类型、事件归一、reducer、selectors 与事件回放；不依赖 React 或浏览器 API。
-- `transport`：可替换的 `CodexTransport`，内置 HTTP + SSE 实现。
-- `react`：Provider、headless hook、线程、turn、消息、过程、审批、用户提问卡片、Markdown、输入框、浮窗与完整聊天组件。
-- `styles.css`：无 Tailwind 依赖的默认 Codex 风格主题，内置浅色 / 深色 / 自动跟随系统主题。
+[界面预览](#界面预览) · [核心功能](#核心功能) · [快速接入](#快速接入) · [进阶能力](#进阶能力) · [参考文档](#参考文档)
 
-包内不包含认证、客户身份、数据库、具体工具策略或环境配置。当前协议类型基于 `codex-cli 0.179.0` 生成的 App Server schema；未知 method 与未知 item 会保留在 state 中，不会因服务端升级而静默丢失。
+<br />
 
-## 安装
+<img src="./docs/images/floating-widget-chat.png" alt="右下角浮窗对话主界面" width="100%" />
 
-发布到 registry 后：
+</div>
+
+## 这是什么
+
+`@customer-ai/codex-ui` 把 Codex App Server 的多轮对话、工具调用、会话管理与流式渲染封装成开箱即用的 React 组件。团队成员不用离开当前业务页面，点开右下角浮窗或侧边栏，就能直接让 AI 查数据、排问题、生成内容或执行任务。
+
+## 界面预览
+
+点击任意截图可在 GitHub 中查看大图。
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="./docs/images/process-timeline.png" alt="展开的执行过程时间轴" width="100%" />
+      <br />
+      <strong>执行过程时间轴</strong><br />
+      运行中自动展开思考摘要、过程说明与工具调用，完成后自动收起，最终答案留在主视野。
+    </td>
+    <td width="33%" valign="top">
+      <img src="./docs/images/session-drawer.png" alt="多会话管理抽屉" width="100%" />
+      <br />
+      <strong>多会话管理抽屉</strong><br />
+      一键新建、切换、重命名、归档或删除对话，开启后台运行后可在任务执行期间自由切会话。
+    </td>
+    <td width="33%" valign="top">
+      <img src="./docs/images/dark-mode.png" alt="深色模式浮窗" width="100%" />
+      <br />
+      <strong>深色模式与自适应</strong><br />
+      内置浅色、深色与跟随系统主题，窄屏与移动端展开时自动铺满视口并隐藏悬浮球。
+    </td>
+  </tr>
+</table>
+
+## 核心功能
+
+| 能力 | 用户体验与具体表现 |
+| --- | --- |
+| 浮窗与抽屉双形态 | 支持固定在页面右下角或左下角弹出，可一键切换为右侧抽屉，也支持直接嵌入固定侧边栏。 |
+| 透明的执行过程 | 回答期间按真实发生顺序穿插展示过程说明与工具调用，思考摘要默认折叠为 3 行，完成后自动收起。 |
+| 多会话与后台并行 | 内置新建、切换、重命名、归档、恢复与二次确认删除，后端支持后台轮次时切换会话后自动断线续连。 |
+| 技能快捷指令 | 在输入框键入 `/` 或 `$`，或点击技能按钮，可直接检索并附带团队预设的技能模板。 |
+| 图片发送与灯箱预览 | 支持选择、粘贴、拖拽上传 JPEG、PNG、WebP 图片（最多 4 张、单张不超过 5MB），图片支持点击全屏灯箱查看。 |
+| 审批与交互提问 | 需要人工确认或补充选择时，输入框上方弹出审批卡片或单选提问卡片，决策记录保留在过程区。 |
+| 中途插话与停止 | 任务运行中可随时停止，后端开启 `steer` 能力后可直接追加指令调整方向。 |
+| 富文本与元信息 | 流式渲染 Markdown、列表、表格与代码块（窄屏内横向滚动），消息底部显示发送时间、完成耗时与一键复制。 |
+
+## 快速接入
+
+### 安装
+
+React 和 React DOM 由宿主项目提供，最低版本要求 `18.2`。
 
 ```bash
 pnpm add @customer-ai/codex-ui
 ```
 
-尚未发布时，可以在本项目执行 `pnpm pack`，再把生成的 tarball 安装到宿主项目。React 和 React DOM 由宿主提供，最低支持 18.2。
+尚未发布到私有 registry 时，可在当前仓库执行 `pnpm pack`，再将生成的 tarball 安装到宿主项目。
 
-## 最小接入
+### 方式一：右下角浮窗（推荐）
 
-```tsx
-import "@customer-ai/codex-ui/styles.css";
-import { CodexChat, CodexThreadProvider } from "@customer-ai/codex-ui/react";
-import { createFetchSseCodexTransport } from "@customer-ai/codex-ui/transport";
-
-const transport = createFetchSseCodexTransport({
-  statusUrl: "/api/codex/status",
-  startTurnUrl: "/api/codex/turns",
-  // 可按宿主能力继续配置 interruptTurnUrl、steerTurnUrl、loadThreadUrl、
-  // approvalUrl、serverRequestUrl、modelsUrl、skillsUrl 与 reconnectStreamUrl。
-});
-
-export function Assistant() {
-  return (
-    <CodexThreadProvider transport={transport}>
-      <CodexChat />
-    </CodexThreadProvider>
-  );
-}
-```
-
-HTTP transport 默认分别限制短请求、建连等待和 SSE 空闲时间；可用
-`requestTimeoutMs`、`turnStartTimeoutMs` 与 `streamIdleTimeoutMs` 调整，设为
-`0` 可关闭对应限制。这些超时不会限制正常持续产生事件的整轮执行时间。
-
-`CodexProvider` 是 `CodexThreadProvider` 的稳定简写；`CodexThread` 是受控线程视图，适合由宿主自行管理 state 的场景。
-
-Provider 会把宿主侧稳定的 `conversationId` 与 App Server 返回的原生 `threadId` 分开保存：前者跨多轮不变，用于代理层会话映射；后者写入 `state.threadId`，供协议展示与自定义 transport 使用。可用 `initialConversationId` 或 `createConversationId` 指定宿主会话键。
-
-## 右下角浮窗开箱即用（`CodexFloatingWidget`）
-
-适合直接嵌入企业后台、CRM 或任意 Web 应用右下角 / 左下角，内置悬浮启动球、运行脉冲、待处理角标、`popover` / `drawer` 模式切换与内置中文文案：
+适用于内部后台、CRM 或任意 Web 应用，自带悬浮启动球、运行脉冲、待处理角标、浮窗与抽屉切换以及内置中文文案。
 
 ```tsx
 import "@customer-ai/codex-ui/styles.css";
@@ -84,11 +105,11 @@ export function FloatingAssistant() {
     <CodexThreadProvider transport={threadTransport}>
       <CodexSessionProvider transport={sessionTransport}>
         <CodexFloatingWidget
-          defaultMode="popover" // "popover" | "drawer"
-          locale="zh-CN" // "zh-CN" | "en"
-          position="bottom-right" // "bottom-right" | "bottom-left"
-          theme="auto" // "light" | "dark" | "auto"
-          title="AI 助手"
+          defaultMode="popover"
+          locale="zh-CN"
+          position="bottom-right"
+          theme="auto"
+          title="Codex 助手"
         />
       </CodexSessionProvider>
     </CodexThreadProvider>
@@ -96,57 +117,69 @@ export function FloatingAssistant() {
 }
 ```
 
-`CodexFloatingWidget` 支持受控与非受控的 `open` / `defaultOpen`、`mode` / `defaultMode`，并支持通过 `renderLauncher` 自定义悬浮球；移动端（`<= 640px`）展开时自动铺满视口并隐藏悬浮球避免遮挡发送按钮。
+### 方式二：嵌入固定侧边栏或独立页面
 
-## 多会话
-
-需要让用户主动新建、切换和管理多个 Codex session 时，在 Thread Provider 内再挂载 Session Provider：
+适用于企微客服侧边栏、独立聊天页等自带容器布局的场景。
 
 ```tsx
-import {
-  CodexChat,
-  CodexSessionProvider,
-  CodexSessionSwitcher,
-  CodexThreadProvider,
-} from "@customer-ai/codex-ui/react";
-import {
-  createFetchCodexSessionTransport,
-  createFetchSseCodexTransport,
-} from "@customer-ai/codex-ui/transport";
+import "@customer-ai/codex-ui/styles.css";
+import { CodexChat, CodexThreadProvider } from "@customer-ai/codex-ui/react";
+import { createFetchSseCodexTransport } from "@customer-ai/codex-ui/transport";
 
-const threadTransport = createFetchSseCodexTransport({
+const transport = createFetchSseCodexTransport({
   statusUrl: "/api/codex/status",
   startTurnUrl: "/api/codex/turns",
-  loadThreadUrl: (_threadId, sessionId) =>
-    `/api/codex/sessions/${encodeURIComponent(sessionId ?? "")}`,
 });
 
-const sessionTransport = createFetchCodexSessionTransport({
-  sessionsUrl: "/api/codex/sessions",
-});
-
-export function Assistant() {
+export function SidebarAssistant() {
   return (
-    <CodexThreadProvider transport={threadTransport}>
-      <CodexSessionProvider transport={sessionTransport}>
-        <CodexSessionSwitcher />
-        <CodexChat />
-      </CodexSessionProvider>
+    <CodexThreadProvider transport={transport}>
+      <CodexChat />
     </CodexThreadProvider>
   );
 }
 ```
 
-`CodexSessionSwitcher` 内置新建、切换、重命名、归档、恢复和二次确认删除；默认在当前 turn 运行时禁止切换以保护上下文，而当 transport 声明 `capabilities.backgroundTurns = true`（如配置了后台运行与断线续连能力）时，允许在运行中自由切换或新建会话，切回原会话后自动续连事件流。`useCodexSessions()` 可用于宿主自定义会话列表。默认 Fetch transport 约定以下 REST 接口：
+## 进阶能力
+
+以下能力基于 `codex-cli 0.179.0` App Server 协议，按后端配置自动生效。
+
+- **Skills 命令菜单**：配置 `skillsUrl` 后，`CodexComposer` 自动启用 `/` 和 `$` 技能检索菜单与技能按钮。
+- **运行中途插话（`steer`）**：开启 `capabilities.steer` 并配置 `steerTurnUrl` 后，运行期间输入框保持可用，提交后直接向当前轮次追加指令。
+- **前端动态工具（`dynamicTools`）**：向 `CodexThreadProvider` 传入 `dynamicTools` 映射表，可在浏览器端响应 `item/tool/call` 请求（如读取当前页面路径或状态）并回传结果。
+- **内置提问卡片**：`CodexChat` 与 `CodexApprovals` 默认渲染 `item/tool/requestUserInput` 提问卡片，支持单选与自由输入，也可通过 `renderServerRequest` 覆盖。
+- **中文语言包**：导出 `zhCNCodexLabels`（含 `ui` 与 `session`），在 `CodexFloatingWidget` 中传入 `locale="zh-CN"` 即可启用。
+
+## 参考文档
+
+<details>
+<summary>架构边界与协议约定（SSE Envelope、超时与多会话 REST）</summary>
+
+### 分层边界
+
+- `core`：App Server 类型、事件归一、reducer、selectors 与事件回放，不依赖 React 或浏览器 API。
+- `transport`：可替换的 `CodexTransport`，内置 HTTP + SSE 实现。
+- `react`：Provider、headless hook、线程、turn、消息、过程、审批、提问卡片、Markdown、输入框与浮窗组件。
+- `styles.css`：无 Tailwind 依赖的独立样式文件，内置浅色、深色与自动主题。
+
+包内不包含认证、客户身份、数据库、具体工具策略或环境配置。未知 method 与未知 item 会保留在 state 中，不会因服务端升级而静默丢失。
+
+### 超时与会话标识
+
+HTTP transport 默认分别限制短请求、建连等待和 SSE 空闲时间，可用 `requestTimeoutMs`、`turnStartTimeoutMs` 与 `streamIdleTimeoutMs` 调整，设为 `0` 可关闭对应限制。这些超时不会限制持续产生事件的整轮执行时间。
+
+Provider 将宿主稳定的 `conversationId` 与 App Server 原生 `threadId` 分开保存，前者用于代理层会话映射，后者写入 `state.threadId`。可用 `initialConversationId` 或 `createConversationId` 指定宿主会话键。
+
+### 多会话 REST 约定
+
+`createFetchCodexSessionTransport` 约定以下接口，认证、租户归属与持久化由宿主负责：
 
 - `GET /sessions`、`POST /sessions`
-- `GET /sessions/:id`（由 thread transport 的 `loadThreadUrl` 使用）
+- `GET /sessions/:id`（供 `loadThreadUrl` 读取历史线程）
 - `PATCH /sessions/:id`、`DELETE /sessions/:id`
 - `POST /sessions/:id/archive`、`POST /sessions/:id/unarchive`
 
-Session API 的认证、租户归属与持久化仍由宿主负责。组件只使用宿主公开的 session ID；原生 `threadId` 不作为访问控制边界。
-
-默认 start-turn 请求是：
+### 默认 start-turn 请求与 SSE 帧
 
 ```json
 {
@@ -156,7 +189,7 @@ Session API 的认证、租户归属与持久化仍由宿主负责。组件只�
 }
 ```
 
-服务端应返回 `text/event-stream`。每个原生 App Server notification 或 server request 使用 `event: app_server_event`，data 为以下 envelope：
+服务端返回 `text/event-stream`，每条原生通知或服务端请求使用 `event: app_server_event`，data 为以下 envelope：
 
 ```ts
 type Envelope = {
@@ -173,16 +206,54 @@ type Envelope = {
 
 每轮必须包含原生 `turn/completed`。代理层额外发送的 `completed` 和 `error` SSE 控制帧也会被正确处理。
 
-## 进阶能力（0.179.0）
+</details>
 
-- **Skills 命令菜单（`/` 与 `$`）**：当 transport 配置 `skillsUrl`（或返回技能目录）时，`CodexComposer` 自动启用技能按钮与输入触发菜单，在输入框键入 `/` 或 `$` 可即时检索、键盘上下选择并附带技能标签发送。
-- **运行中途插话（`steer`）**：当 transport 启用 `capabilities.steer` 并提供 `steerTurn`（或配置 `steerTurnUrl`）时，turn 运行期间输入框保持可用，提交后通过 `steerTurn` 向当前运行轮次追加指令而不必先中断。
-- **前端动态工具（`dynamicTools`）**：向 `CodexThreadProvider` 传入 `dynamicTools` 映射表，即可在前端响应 `item/tool/call` server request，执行页面读取、状态查询等客户端逻辑并自动回传 `contentItems` 结果：
+<details>
+<summary>宿主插槽定制与 React 公共组件清单</summary>
+
+### 自定义渲染插槽
+
+默认 `CodexMarkdown` 使用 `streamdown` 渲染流式 Markdown，包内 CSS 已覆盖 `data-streamdown` 标记，宿主无需配置 Tailwind。
+
+```tsx
+<CodexChat
+  renderHeader={(controller) => (
+    <MyHeader
+      loading={controller.statusLoading}
+      status={controller.runtimeStatus}
+    />
+  )}
+  renderServerRequest={(request, respond) => (
+    <MyRequestForm
+      method={request.method}
+      params={request.params}
+      onSubmit={(result) => respond(result)}
+    />
+  )}
+  thread={{
+    renderMarkdown: (text, tone) => <MyMarkdown tone={tone}>{text}</MyMarkdown>,
+    getToolPresentation: (item) => {
+      if (item.item.type === "mcpToolCall" && item.item.server === "analytics") {
+        return { label: "已查询分析平台", detail: item.item.tool };
+      }
+      return defaultToolPresentation(item);
+    },
+    renderEmpty: ({ labels }) => <MyEmpty title={labels.emptyTitle} />,
+    renderError: ({ error, scope }) => (
+      <MyError message={error.message} scope={scope} />
+    ),
+  }}
+/>
+```
+
+插槽返回 `undefined` 时继续使用默认 UI，返回 `null` 时隐藏对应区域。还可通过 `renderItem` 替换任意 `ThreadItem`，或通过 `renderImage` 接入宿主图片组件。
+
+### 前端动态工具示例
 
 ```tsx
 <CodexThreadProvider
   dynamicTools={{
-    get_current_page: async (_args, _ctx) => ({
+    get_current_page: async () => ({
       success: true,
       contentItems: [{ type: "inputText", text: window.location.pathname }],
     }),
@@ -193,52 +264,7 @@ type Envelope = {
 </CodexThreadProvider>
 ```
 
-- **内置提问卡片（`CodexUserInputRequest`）**：`CodexChat` 与 `CodexApprovals` 默认内置渲染 `item/tool/requestUserInput` 结构化提问卡片，支持单选选项与自由输入并直接提交；如需自定义界面，仍可通过 `renderServerRequest` 覆盖。
-- **图片输入与灯箱预览（`imageInput`）**：启用 `capabilities.imageInput` 后，`CodexComposer` 支持点击选择、剪贴板粘贴与拖拽上传图片（内置张数与单图体积校验）；消息中的用户图片与生成图片默认使用 `CodexPreviewImage`，点击可打开全屏灯箱预览。
-- **内置中文语言包（`zhCNCodexLabels`）**：导出完整中文化标签对象 `zhCNCodexLabels`（含 `zhCNCodexLabels.ui` 与 `zhCNCodexLabels.session`），既可配合 `CodexUiConfigProvider` / `CodexSessionSwitcher` 使用，也可通过 `CodexFloatingWidget` 的 `locale="zh-CN"` 一键启用。
-
-## 宿主定制
-
-默认 `CodexMarkdown` 使用流式安全的 Markdown 渲染，原生支持换行、列表、表格、行内代码与代码块。包内 CSS 已覆盖 Streamdown 的结构化 `data-streamdown` 标记，宿主不需要 Tailwind，也不需要添加 Streamdown 的 `@source` 扫描规则。自定义 Markdown 与工具文案：
-
-```tsx
-<CodexChat
-  thread={{
-    renderMarkdown: (text, tone) => <MyMarkdown tone={tone}>{text}</MyMarkdown>,
-    getToolPresentation: (item) => {
-      if (item.item.type === "mcpToolCall" && item.item.server === "analytics") {
-        return { label: "已查询分析平台", detail: item.item.tool };
-      }
-      return defaultToolPresentation(item);
-    },
-  }}
-/>
-```
-
-`renderItem` 可替换任一 `ThreadItem`；`renderImage` 可接入宿主图片组件。默认 UI 只展示 `reasoning.summary`，不会展示原始 reasoning content，但原始内容仍由 core 保留。
-
-Header、空状态和错误状态也都是公共插槽：
-
-```tsx
-<CodexChat
-  renderHeader={(controller) => (
-    <MyHeader
-      loading={controller.statusLoading}
-      status={controller.runtimeStatus}
-    />
-  )}
-  thread={{
-    renderEmpty: ({ labels }) => <MyEmpty title={labels.emptyTitle} />,
-    renderError: ({ error, scope }) => (
-      <MyError message={error.message} scope={scope} />
-    ),
-  }}
-/>
-```
-
-插槽返回 `undefined` 时继续使用默认 UI，返回 `null` 时明确隐藏对应内容。`renderHeader` 会收到完整的 `CodexThreadController`，因此宿主不需要在组件外重复读取 Provider 状态。
-
-## React 公共组件
+### 导出的 React 组件
 
 - `CodexProvider` / `CodexThreadProvider`
 - `CodexSessionProvider` / `CodexSessionSwitcher`
@@ -248,39 +274,28 @@ Header、空状态和错误状态也都是公共插槽：
 - `CodexApproval` / `CodexApprovals` / `CodexUserInputRequest` / `CodexError`
 - `CodexComposer` / `CodexRunStatus` / `CodexMarkdown`
 
-完整组件复用同一套默认渲染路径；使用细粒度组件不会得到另一套样式或协议解释。宿主既可以覆盖单个 `ThreadItem`，也可以只使用 `useCodexThread()` 与 `useCodexSessions()` 自行组织界面。
+</details>
 
-审批请求在 composer 上方明确显示“等待确认”；处理后会离开 composer，并在对应 turn 的过程区保留紧凑的已允许、已拒绝或已取消状态。这样不会让历史审批永久挤占输入区，也不会丢失决策结果。
+<details>
+<summary>Headless Hook 与 Core API</summary>
 
-除审批与内置 `item/tool/requestUserInput` 提问卡片外，其他 server request（例如 MCP elicitation 或权限授权）由宿主通过 `renderServerRequest` 提供界面并返回对应 result：
+`useCodexThread()` 暴露以下状态与动作：
 
-```tsx
-<CodexChat
-  renderServerRequest={(request, respond) => (
-    <MyRequestForm
-      method={request.method}
-      params={request.params}
-      onSubmit={(result) => respond(result)}
-    />
-  )}
-/>
-```
+- 状态：`state`、`runtimeStatus`、`running`、`threadLoading`、`activeTurnId`、`capabilities`、`models`、`skills`、`error`
+- 动作：`sendMessage`、`steerTurn`、`stop`、`loadThread`、`resetThread`、`refreshStatus`、`refreshCatalog`、`respondToApproval`、`respondToServerRequest`
 
-## Headless 使用
+`useCodexSessions()` 暴露多会话列表状态与新建、切换、重命名、归档、恢复、删除方法。
 
-`useCodexThread()` 暴露：
+`core` 导出 `reduceCodexEvent`、`replayCodexEvents`、`selectTurns`、`selectTurnItems`、`selectPendingApprovals`、`selectPendingServerRequests` 与完整协议类型，适合非 React 客户端或录制事件回放。
 
-- `state`、`runtimeStatus`、`running`、`threadLoading`、`activeTurnId`、`capabilities`、`models`、`skills` 与 `error`
-- `sendMessage`、`steerTurn`、`stop`、`loadThread`、`resetThread`、`refreshStatus`、`refreshCatalog`
-- `respondToApproval`、`respondToServerRequest`
+加载历史线程后继续对话时，应同时提供宿主会话键与原生线程 ID：`loadThread({ conversationId, threadId })`。字符串简写 `loadThread(threadId)` 仅适用于两者相同的宿主。
 
-`core` 还导出 `reduceCodexEvent`、`replayCodexEvents`、`selectTurns`、`selectTurnItems`、`selectPendingApprovals`、`selectPendingServerRequests` 与完整协议类型，便于非 React 客户端或录制事件回放。
+</details>
 
-加载历史线程后继续对话时，应同时提供宿主会话键和原生线程 ID：`loadThread({ conversationId, threadId })`。字符串简写 `loadThread(threadId)` 仅适用于两者相同的宿主。
+<details>
+<summary>完整 CSS 主题变量表</summary>
 
-## 主题
-
-默认支持浅色、深色（`.dark`、`[data-theme="dark"]`、`[data-codex-theme="dark"]`）、强制浅色（`[data-theme="light"]`、`[data-codex-theme="light"]`）以及跟随系统（`[data-theme="auto"]`）。宿主可在容器、`.codex-ui-widget`、`.codex-ui-chat` 或 `.codex-ui-thread` 上覆盖 CSS 变量：
+支持浅色、深色（`.dark`、`[data-theme="dark"]`、`[data-codex-theme="dark"]`）、强制浅色（`[data-theme="light"]`、`[data-codex-theme="light"]`）和跟随系统（`[data-theme="auto"]`）。可在外层容器、`.codex-ui-widget`、`.codex-ui-chat` 或 `.codex-ui-thread` 上覆写以下变量：
 
 ```css
 .my-codex {
@@ -321,9 +336,9 @@ Header、空状态和错误状态也都是公共插槽：
 }
 ```
 
-代码块与表格内置宽度约束和内部滚动，不会在窄侧边栏或浮窗中撑破容器。
+</details>
 
-## 开发与分发
+## 本地开发与打包
 
 ```bash
 pnpm install
@@ -333,5 +348,3 @@ pnpm lint
 pnpm test
 pnpm pack
 ```
-
-当前仓库是可独立构建和打包的 npm 包，但尚未发布到 registry。正式发布前需要由维护者确定 registry、访问范围、许可证与版本策略。
