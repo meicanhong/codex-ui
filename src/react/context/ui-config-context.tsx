@@ -14,7 +14,7 @@ import type {
   CodexTurnState,
 } from "../../core/index.js";
 import { CodexPreviewImage } from "../components/items/CodexImageLightbox.js";
-import { CodexMarkdown } from "../markdown.js";
+import { CodexMarkdown } from "../components/markdown/CodexMarkdown.js";
 import {
   type CodexMarkdownTone,
   type CodexToolPresentation,

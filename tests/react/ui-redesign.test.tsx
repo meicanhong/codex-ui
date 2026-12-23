@@ -316,6 +316,7 @@ describe("Codex UI redesign", () => {
       archived: false,
       createdAt: 1,
       updatedAt: 2,
+      raw: {},
     };
     const createSession = vi.fn().mockResolvedValue({
       ...session,

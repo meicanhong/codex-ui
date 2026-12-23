@@ -1499,8 +1499,16 @@ describe("reduceCodexEvent", () => {
       state,
     );
 
-    const turn = state.turnsById.constructor;
-    expect(turn?.itemsById.valueOf?.item).toEqual({
+    const turn = Object.getOwnPropertyDescriptor(state.turnsById, "constructor")
+      ?.value as (typeof state.turnsById)[string] | undefined;
+    const planItem = turn
+      ? (
+          Object.getOwnPropertyDescriptor(turn.itemsById, "valueOf")?.value as
+            | (typeof turn.itemsById)[string]
+            | undefined
+        )?.item
+      : undefined;
+    expect(planItem).toEqual({
       type: "plan",
       id: "valueOf",
       text: "plan text",

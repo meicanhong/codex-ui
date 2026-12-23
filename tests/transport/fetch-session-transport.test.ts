@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  type CodexTransportError,
-  createFetchCodexSessionTransport,
-} from "../../src/transport/index.js";
+import { createFetchCodexSessionTransport } from "../../src/transport/index.js";
 
 const session = {
   id: "123e4567-e89b-42d3-a456-426614174000",
@@ -93,9 +90,7 @@ describe("createFetchCodexSessionTransport", () => {
         ),
     });
 
-    await expect(
-      transport.listSessions(),
-    ).rejects.toMatchObject<CodexTransportError>({
+    await expect(transport.listSessions()).rejects.toMatchObject({
       code: "codex_session_list_failed",
     });
   });
@@ -133,9 +128,7 @@ describe("createFetchCodexSessionTransport", () => {
     ]);
 
     for (const badId of ["", "   ", ".", ".."]) {
-      await expect(
-        transport.deleteSession(badId),
-      ).rejects.toMatchObject<CodexTransportError>({
+      await expect(transport.deleteSession(badId)).rejects.toMatchObject({
         code: "codex_session_invalid_id",
       });
     }
@@ -175,9 +168,7 @@ describe("createFetchCodexSessionTransport", () => {
       updatedAt: Date.parse(isoUpdated),
     });
 
-    await expect(
-      transport.listSessions({ limit: 0 }),
-    ).rejects.toMatchObject<CodexTransportError>({
+    await expect(transport.listSessions({ limit: 0 })).rejects.toMatchObject({
       code: "codex_session_invalid_request",
     });
 

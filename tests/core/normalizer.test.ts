@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { normalizeCodexThreadItem } from "../../src/core/index.js";
+import {
+  type CodexJsonObject,
+  normalizeCodexThreadItem,
+} from "../../src/core/index.js";
 import { officialThreadItems } from "../fixtures/thread-items.js";
 
 describe("normalizeCodexThreadItem", () => {
@@ -18,7 +21,7 @@ describe("normalizeCodexThreadItem", () => {
   });
 
   it("accepts every WebSearchAction variant", () => {
-    const actions = [
+    const actions: CodexJsonObject[] = [
       { type: "search", query: "Codex", queries: ["Codex", "App Server"] },
       { type: "openPage", url: "https://example.test" },
       {
@@ -27,7 +30,7 @@ describe("normalizeCodexThreadItem", () => {
         pattern: "Codex",
       },
       { type: "other" },
-    ] as const;
+    ];
 
     for (const [index, action] of actions.entries()) {
       expect(

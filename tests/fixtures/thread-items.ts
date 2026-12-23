@@ -1,7 +1,7 @@
 import type { CodexJsonObject } from "../../src/core/index.js";
 
 /** One valid 0.142.0-shaped sample for every supported ThreadItem branch. */
-export const officialThreadItems = [
+export const officialThreadItems: Array<CodexJsonObject & { type: string }> = [
   {
     type: "userMessage",
     id: "user-1",

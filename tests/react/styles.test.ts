@@ -96,10 +96,58 @@ describe("default Codex UI styles", () => {
       /\b(backdrop-filter|filter|transform|contain)\s*:/,
     );
   });
+
+  it("supports explicit light/dark/auto themes with accessible dark approval contrast", () => {
+    expect(styles).toContain('[data-theme="light"]');
+    expect(styles).toContain('[data-codex-theme="light"]');
+    expect(styles).toContain(".dark,");
+    expect(styles).toContain('[data-codex-theme="dark"]');
+
+    const autoDarkBlock = styles.match(
+      /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*\[data-theme="auto"\]\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(autoDarkBlock).toBeDefined();
+    expect(autoDarkBlock).toContain("--codex-ui-user-bg:");
+    expect(autoDarkBlock).toContain("--codex-ui-user-text:");
+    expect(autoDarkBlock).toContain("--codex-ui-approval-on-primary:");
+
+    const darkBlock = styles.match(
+      /\.dark,\s*\[data-theme="dark"\],\s*\[data-codex-theme="dark"\]\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(darkBlock).toBeDefined();
+    const darkApprovalPrimary = readHexVariableFrom(
+      darkBlock ?? "",
+      "--codex-ui-approval-primary",
+    );
+    const darkApprovalOnPrimary = readHexVariableFrom(
+      darkBlock ?? "",
+      "--codex-ui-approval-on-primary",
+    );
+    expect(
+      contrast(darkApprovalOnPrimary, darkApprovalPrimary),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("removes dead styles and hides the mobile widget launcher when open", () => {
+    expect(styles).not.toContain(".codex-ui-tool-details");
+    expect(styles).not.toContain("--codex-ui-header-bg");
+
+    const mobileBlock = styles.match(
+      /@media\s*\(max-width:\s*640px\)\s*\{([\s\S]*?)\n\}/,
+    )?.[1];
+    expect(mobileBlock).toBeDefined();
+    expect(mobileBlock).toMatch(
+      /\.codex-ui-widget\[data-open="true"\]\s+\.codex-ui-widget-launcher\s*\{[^}]*display:\s*none;/,
+    );
+  });
 });
 
 function readHexVariable(name: string) {
-  const match = styles.match(new RegExp(`${name}:\\s*(#[0-9a-f]{3,8})`, "i"));
+  return readHexVariableFrom(styles, name);
+}
+
+function readHexVariableFrom(source: string, name: string) {
+  const match = source.match(new RegExp(`${name}:\\s*(#[0-9a-f]{3,8})`, "i"));
   if (!match?.[1]) throw new Error(`Missing ${name}`);
   return match[1];
 }

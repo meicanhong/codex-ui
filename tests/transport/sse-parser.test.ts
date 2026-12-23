@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   CodexSseDecoder,
-  type CodexTransportError,
   parseAppServerEnvelopeFrame,
 } from "../../src/transport/index.js";
 
@@ -100,7 +99,7 @@ describe("CodexSseDecoder", () => {
     expect(() =>
       decoder.push(encoder.encode("data: 0123456789abcdef0123456789")),
     ).toThrowError(
-      expect.objectContaining<CodexTransportError>({
+      expect.objectContaining({
         code: "codex_sse_frame_too_large",
       }),
     );
@@ -158,7 +157,7 @@ describe("parseAppServerEnvelopeFrame", () => {
         data: "{}",
       }),
     ).toThrowError(
-      expect.objectContaining<CodexTransportError>({
+      expect.objectContaining({
         code: "codex_sse_unexpected_event",
       }),
     );
@@ -171,7 +170,7 @@ describe("parseAppServerEnvelopeFrame", () => {
         data: "not-json",
       }),
     ).toThrowError(
-      expect.objectContaining<CodexTransportError>({
+      expect.objectContaining({
         code: "codex_sse_invalid_json",
       }),
     );

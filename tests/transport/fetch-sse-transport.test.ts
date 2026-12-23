@@ -152,7 +152,7 @@ describe("createFetchSseCodexTransport", () => {
         // Consume the stream to trigger terminal validation.
       }
     };
-    await expect(consume()).rejects.toMatchObject<CodexTransportError>({
+    await expect(consume()).rejects.toMatchObject({
       code: "codex_stream_incomplete",
     });
   });
@@ -216,7 +216,7 @@ describe("createFetchSseCodexTransport", () => {
         // Consume the stream to surface the terminal proxy error.
       }
     };
-    await expect(consume()).rejects.toMatchObject<CodexTransportError>({
+    await expect(consume()).rejects.toMatchObject({
       code: "codex_server_request_rejected",
     });
   });
@@ -475,7 +475,7 @@ describe("createFetchSseCodexTransport", () => {
         turnStartTimeoutMs: 5,
         fetch: vi.fn<typeof fetch>(() => new Promise<Response>(() => {})),
       });
-      await expect(run(transport)).rejects.toMatchObject<CodexTransportError>({
+      await expect(run(transport)).rejects.toMatchObject({
         code: "codex_request_timeout",
       });
     }
@@ -505,7 +505,7 @@ describe("createFetchSseCodexTransport", () => {
           message: "hello",
         }),
       ),
-    ).rejects.toMatchObject<CodexTransportError>({
+    ).rejects.toMatchObject({
       code: "codex_stream_idle_timeout",
     });
   });
@@ -750,7 +750,7 @@ describe("createFetchSseCodexTransport", () => {
           turnId: "turn-1",
         }),
       ),
-    ).rejects.toMatchObject<CodexTransportError>({
+    ).rejects.toMatchObject({
       code: "codex_turn_subscription_unavailable",
     });
 
@@ -1236,7 +1236,7 @@ describe("createFetchSseCodexTransport", () => {
           afterSequence: 2,
         }),
       ),
-    ).rejects.toMatchObject<CodexTransportError>({
+    ).rejects.toMatchObject({
       code: "codex_turn_subscription_unavailable",
     });
     // Initial connection + 2 retries = 3 total fetches, no infinite loop.

@@ -27,7 +27,7 @@ afterEach(cleanup);
 
 function makeEnvelope(
   method: string,
-  params: Record<string, unknown>,
+  params: CodexAppServerEnvelope["params"],
   sequence: number,
   streamId = "bg-stream",
 ): CodexAppServerEnvelope {
@@ -116,19 +116,21 @@ describe("Background turn multi-session switching and auto-reconnect", () => {
         id: "sess-a",
         threadId: "thread-a",
         title: "Session A",
-        preview: null,
+        preview: "",
         archived: false,
         createdAt: 1,
         updatedAt: 20,
+        raw: {},
       },
       {
         id: "sess-b",
         threadId: "thread-b",
         title: "Session B",
-        preview: null,
+        preview: "",
         archived: false,
         createdAt: 1,
         updatedAt: 10,
+        raw: {},
       },
     ];
 

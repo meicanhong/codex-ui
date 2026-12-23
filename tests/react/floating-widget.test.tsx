@@ -48,12 +48,22 @@ function envelope(
   kind: CodexAppServerEnvelope["kind"] = "notification",
   requestId?: string | number,
 ): CodexAppServerEnvelope {
+  if (kind === "serverRequest") {
+    return {
+      kind,
+      method,
+      params,
+      raw: {},
+      requestId: requestId ?? `req-${sequence}`,
+      sequence,
+      receivedAt: sequence,
+    };
+  }
   return {
     kind,
     method,
     params,
     raw: {},
-    requestId,
     sequence,
     receivedAt: sequence,
   };
@@ -103,7 +113,7 @@ describe("CodexFloatingWidget", () => {
   it("starts collapsed by default and toggles open/close via launcher and close button", async () => {
     const user = userEvent.setup();
     const initialState = reduceCodexEvent(
-      createCodexThreadState({ threadId: "thread-1" }),
+      createCodexThreadState("thread-1"),
       envelope(1, "item/completed", {
         threadId: "thread-1",
         turnId: "turn-1",
@@ -142,7 +152,10 @@ describe("CodexFloatingWidget", () => {
     const closeButtons = screen.getAllByRole("button", {
       name: "Close Codex Assistant",
     });
-    await user.click(closeButtons[0]);
+    const closeButton = closeButtons[0];
+    expect(closeButton).toBeDefined();
+    if (!closeButton) return;
+    await user.click(closeButton);
     expect(screen.queryByRole("dialog")).toBeNull();
 
     // Reopen via launcher — history is immediately restored from outer CodexThreadProvider
@@ -305,6 +318,7 @@ describe("CodexFloatingWidget", () => {
         archived: false,
         createdAt: 1,
         updatedAt: 2,
+        raw: {},
       },
     ];
 

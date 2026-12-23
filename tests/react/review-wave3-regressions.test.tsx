@@ -58,12 +58,22 @@ function envelope(
   kind: CodexAppServerEnvelope["kind"] = "notification",
   requestId?: string | number,
 ): CodexAppServerEnvelope {
+  if (kind === "serverRequest") {
+    return {
+      kind,
+      method,
+      params,
+      raw: {},
+      requestId: requestId ?? `req-${sequence}`,
+      sequence,
+      receivedAt: sequence,
+    };
+  }
   return {
     kind,
     method,
     params,
     raw: {},
-    requestId,
     sequence,
     receivedAt: sequence,
   };
@@ -247,7 +257,7 @@ describe("Batch 3 React regressions", () => {
 
   it('guards approval lookup against prototype keys like "toString"', () => {
     const state = reduceCodexEvent(
-      createCodexThreadState({ threadId: "thread-1" }),
+      createCodexThreadState("thread-1"),
       envelope(
         1,
         "item/commandExecution/requestApproval",
@@ -262,6 +272,8 @@ describe("Batch 3 React regressions", () => {
       ),
     );
     const approval = state.approvalsById["req-proto"];
+    expect(approval).toBeDefined();
+    if (!approval) return;
     expect(findApprovalItem(state, approval)).toBeUndefined();
 
     render(
@@ -286,7 +298,7 @@ describe("Batch 3 React regressions", () => {
     );
 
     const state = reduceCodexEvent(
-      createCodexThreadState({ threadId: "thread-1" }),
+      createCodexThreadState("thread-1"),
       envelope(1, "item/completed", {
         threadId: "thread-1",
         turnId: "turn-1",
@@ -318,7 +330,7 @@ describe("Batch 3 React regressions", () => {
   });
 
   it("keeps CodexTurn process panel collapsed when user closes it during streaming", () => {
-    let state = createCodexThreadState({ threadId: "thread-1" });
+    let state = createCodexThreadState("thread-1");
     state = reduceCodexEvent(
       state,
       envelope(1, "turn/started", {
@@ -340,9 +352,11 @@ describe("Batch 3 React regressions", () => {
       }),
     );
 
-    const { container, rerender } = render(
-      <CodexTurn turn={state.turnsById["turn-1"]} />,
-    );
+    const turn1 = state.turnsById["turn-1"];
+    expect(turn1).toBeDefined();
+    if (!turn1) return;
+
+    const { container, rerender } = render(<CodexTurn turn={turn1} />);
     const details = container.querySelector(
       "details.codex-ui-process",
     ) as HTMLDetailsElement;
@@ -363,7 +377,10 @@ describe("Batch 3 React regressions", () => {
         delta: "Streaming chunk...",
       }),
     );
-    rerender(<CodexTurn turn={nextState.turnsById["turn-1"]} />);
+    const nextTurn1 = nextState.turnsById["turn-1"];
+    expect(nextTurn1).toBeDefined();
+    if (!nextTurn1) return;
+    rerender(<CodexTurn turn={nextTurn1} />);
     expect(
       (
         container.querySelector(
@@ -384,6 +401,7 @@ describe("Batch 3 React regressions", () => {
         archived: false,
         createdAt: 1,
         updatedAt: 2,
+        raw: {},
       },
       {
         id: "sess-2",
@@ -393,6 +411,7 @@ describe("Batch 3 React regressions", () => {
         archived: false,
         createdAt: 1,
         updatedAt: 1,
+        raw: {},
       },
     ];
     const listSessions = vi.fn().mockResolvedValue({ sessions });
@@ -526,6 +545,7 @@ describe("Batch 3 React regressions", () => {
         archived: false,
         createdAt: 1,
         updatedAt: 2,
+        raw: {},
       },
     ];
     const sessionTransport: CodexSessionTransport = {
