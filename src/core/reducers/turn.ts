@@ -1,5 +1,5 @@
 import type { CodexAppServerEnvelope } from "../events.js";
-import { asObject, readNumberOrNull, readString } from "../json.js";
+import { asObject, readNumber, readString } from "../json.js";
 import { normalizeCodexThreadItem } from "../normalizer.js";
 import type {
   CodexJsonValue,
@@ -18,7 +18,12 @@ import {
 } from "../state.js";
 import { upsertItem } from "./item.js";
 import { failPendingRequests } from "./requests.js";
-import { preserveUnknown, upsertTurn } from "./state-helpers.js";
+import {
+  getOwnRecordValue,
+  preserveUnknown,
+  resolveThreadId,
+  upsertTurn,
+} from "./state-helpers.js";
 
 export function finishTurn(
   state: CodexThreadState,
@@ -30,7 +35,9 @@ export function finishTurn(
     requireInProgress?: boolean;
   },
 ): CodexThreadState {
-  const turn = options.turnId ? state.turnsById[options.turnId] : undefined;
+  const turn = options.turnId
+    ? getOwnRecordValue(state.turnsById, options.turnId)
+    : undefined;
   const isActiveTurn = Boolean(turn && turn.status === "inProgress");
   if (options.requireInProgress && !isActiveTurn) return state;
 
@@ -74,17 +81,28 @@ export function applyTurnSnapshot(
   const threadId = readString(event.params.threadId);
   if (!turnId) return preserveUnknown(state, event);
 
-  const current = state.turnsById[turnId] ?? createCodexTurnState(turnId);
+  const existing = getOwnRecordValue(state.turnsById, turnId);
+  if (
+    existing &&
+    isTerminalTurnStatus(existing.status) &&
+    forcedStatus === "inProgress"
+  ) {
+    return state;
+  }
+
+  const current = existing ?? createCodexTurnState(turnId);
+  const nextStatus =
+    forcedStatus ?? parseTurnStatus(turnValue?.status) ?? current.status;
   let turn = {
     ...current,
-    status:
-      forcedStatus ?? parseTurnStatus(turnValue?.status) ?? current.status,
+    status: nextStatus,
     error: parseTurnError(turnValue?.error),
     startedAt: turnTimestampMs(turnValue?.startedAt) ?? current.startedAt,
     completedAt: turnTimestampMs(turnValue?.completedAt) ?? current.completedAt,
-    durationMs: readNumberOrNull(turnValue?.durationMs) ?? current.durationMs,
+    durationMs: readNumber(turnValue?.durationMs) ?? current.durationMs,
   };
 
+  const itemLifecycle = nextStatus === "inProgress" ? "started" : "completed";
   const items = Array.isArray(turnValue?.items) ? turnValue.items : [];
   for (const rawItem of items) {
     const normalized = normalizeCodexThreadItem(rawItem);
@@ -92,7 +110,7 @@ export function applyTurnSnapshot(
     turn = upsertItem(
       turn,
       normalized,
-      "completed",
+      itemLifecycle,
       event.sequence,
       null,
       null,
@@ -101,7 +119,21 @@ export function applyTurnSnapshot(
   }
   const updated = upsertTurn(state, turn, threadId);
   if (event.method !== "turn/completed") return updated;
-  return clearTerminalProtocolError(updated, turn);
+  const completedAt = turn.completedAt ?? event.receivedAt;
+  const settled: CodexThreadState = {
+    ...updated,
+    approvalsById: failPendingRequests(
+      updated.approvalsById,
+      turnId,
+      completedAt,
+    ),
+    serverRequestsById: failPendingRequests(
+      updated.serverRequestsById,
+      turnId,
+      completedAt,
+    ),
+  };
+  return clearTerminalProtocolError(settled, turn);
 }
 
 export function applyPlan(
@@ -123,7 +155,8 @@ export function applyPlan(
     explanation: readString(event.params.explanation),
     steps,
   };
-  const turn = state.turnsById[turnId] ?? createCodexTurnState(turnId);
+  const turn =
+    getOwnRecordValue(state.turnsById, turnId) ?? createCodexTurnState(turnId);
   return upsertTurn(state, { ...turn, plan }, threadId);
 }
 
@@ -135,7 +168,8 @@ export function applyTurnDiff(
   const threadId = readString(event.params.threadId);
   const diff = readString(event.params.diff);
   if (!turnId || diff === null) return preserveUnknown(state, event);
-  const turn = state.turnsById[turnId] ?? createCodexTurnState(turnId);
+  const turn =
+    getOwnRecordValue(state.turnsById, turnId) ?? createCodexTurnState(turnId);
   return upsertTurn(state, { ...turn, diff }, threadId);
 }
 
@@ -147,7 +181,10 @@ export function applyTokenUsage(
   if (!tokenUsage) return preserveUnknown(state, event);
   return {
     ...state,
-    threadId: readString(event.params.threadId) ?? state.threadId,
+    threadId: resolveThreadId(
+      state.threadId,
+      readString(event.params.threadId),
+    ),
     tokenUsage,
   };
 }
@@ -196,6 +233,12 @@ function clearTerminalProtocolError(
   return { ...state, lastError: null };
 }
 
+function isTerminalTurnStatus(status: CodexTurnStatus): boolean {
+  return (
+    status === "completed" || status === "failed" || status === "interrupted"
+  );
+}
+
 function isPlanStatus(
   value: string | null,
 ): value is "pending" | "inProgress" | "completed" {
@@ -203,7 +246,7 @@ function isPlanStatus(
 }
 
 function turnTimestampMs(value: CodexJsonValue | undefined): number | null {
-  const timestamp = readNumberOrNull(value);
+  const timestamp = readNumber(value);
   if (timestamp === null) return null;
   // Turn snapshots use Unix seconds; item `*AtMs` and local controller events
   // already use milliseconds.

@@ -1,5 +1,6 @@
 import type { CodexAppServerEnvelope, CodexEvent } from "./events.js";
 import { asObject, readString } from "./json.js";
+import { isLegacyApprovalRequest } from "./protocol-parsers.js";
 import {
   applyFileChangePatchUpdated,
   applyIndexedTextDelta,
@@ -15,6 +16,11 @@ import {
   applyServerRequestResponded,
 } from "./reducers/requests.js";
 import {
+  getOwnRecordValue,
+  preserveUnknown,
+  resolveThreadId,
+} from "./reducers/state-helpers.js";
+import {
   applyPlan,
   applyProtocolError,
   applyTokenUsage,
@@ -24,6 +30,7 @@ import {
 } from "./reducers/turn.js";
 import { type CodexThreadState, createCodexThreadState } from "./state.js";
 
+const MAX_SEEN_EVENT_KEYS = 4_096;
 const seenEventKeysCache = new WeakMap<CodexThreadState, Set<string>>();
 
 export function reduceCodexEvent(
@@ -39,6 +46,9 @@ export function reduceCodexEvent(
   }
 
   if (event.kind === "turnInterrupted") {
+    if (isMismatchedThread(state.threadId, event.threadId)) {
+      return state;
+    }
     return finishTurn(state, {
       turnId: event.turnId,
       threadId: event.threadId,
@@ -57,6 +67,9 @@ export function reduceCodexEvent(
   }
 
   if (event.kind === "transportError") {
+    if (isMismatchedThread(state.threadId, event.threadId)) {
+      return state;
+    }
     const withError: CodexThreadState = {
       ...state,
       lastError: {
@@ -75,19 +88,30 @@ export function reduceCodexEvent(
     });
   }
 
-  const eventKey = createEventKey(event);
+  if (!Number.isFinite(event.sequence)) return state;
+
+  const eventThreadId = readEnvelopeThreadId(event);
+  if (isMismatchedThread(state.threadId, eventThreadId)) {
+    return state;
+  }
+
+  const streamId =
+    typeof event.streamId === "string" && event.streamId.length > 0
+      ? event.streamId
+      : undefined;
+  const eventKey = createEventKey(event, streamId);
   if (hasSeenEventKey(state, eventKey)) return state;
-  const streamId = event.streamId;
   if (
     streamId !== undefined &&
-    event.sequence <= (state.latestSequenceByStream[streamId] ?? -1)
+    event.sequence <=
+      (getOwnRecordValue(state.latestSequenceByStream, streamId) ?? -1)
   ) {
     return state;
   }
 
   const next: CodexThreadState = {
     ...state,
-    seenEventKeys: [...state.seenEventKeys, eventKey],
+    seenEventKeys: appendSeenEventKey(state.seenEventKeys, eventKey),
     latestSequenceByStream:
       streamId !== undefined
         ? {
@@ -111,6 +135,14 @@ function reduceAppServerEnvelope(
   }
 
   switch (event.method) {
+    case "thread/started": {
+      const threadId = readEnvelopeThreadId(event);
+      if (!threadId) return preserveUnknown(state, event);
+      const nextThreadId = resolveThreadId(state.threadId, threadId);
+      return nextThreadId !== state.threadId
+        ? { ...state, threadId: nextThreadId }
+        : state;
+    }
     case "turn/started":
       return applyTurnSnapshot(state, event, "inProgress");
     case "turn/completed":
@@ -146,8 +178,18 @@ function reduceAppServerEnvelope(
     case "error":
       return applyProtocolError(state, event);
     default:
-      return { ...state, unknownEvents: [...state.unknownEvents, event] };
+      return preserveUnknown(state, event);
   }
+}
+
+function appendSeenEventKey(seenEventKeys: string[], key: string): string[] {
+  if (seenEventKeys.length < MAX_SEEN_EVENT_KEYS) {
+    return [...seenEventKeys, key];
+  }
+  return [
+    ...seenEventKeys.slice(seenEventKeys.length - MAX_SEEN_EVENT_KEYS + 1),
+    key,
+  ];
 }
 
 function hasSeenEventKey(state: CodexThreadState, key: string): boolean {
@@ -168,17 +210,53 @@ function trackSeenEventKey(
   if (prevSet && prevSet.size === prevState.seenEventKeys.length) {
     seenEventKeysCache.delete(prevState);
     prevSet.add(key);
+    if (prevSet.size > MAX_SEEN_EVENT_KEYS) {
+      const overflow = prevSet.size - MAX_SEEN_EVENT_KEYS;
+      let removed = 0;
+      for (const oldest of prevSet) {
+        prevSet.delete(oldest);
+        removed += 1;
+        if (removed >= overflow) break;
+      }
+    }
     seenEventKeysCache.set(nextState, prevSet);
   } else {
     seenEventKeysCache.set(nextState, new Set(nextState.seenEventKeys));
   }
 }
 
-function createEventKey(event: CodexAppServerEnvelope) {
-  if (event.streamId) return `${event.streamId}:${event.sequence}`;
+function isMismatchedThread(
+  stateThreadId: string | null,
+  eventThreadId: string | null,
+): boolean {
+  return (
+    typeof stateThreadId === "string" &&
+    stateThreadId.length > 0 &&
+    eventThreadId !== null &&
+    eventThreadId !== stateThreadId
+  );
+}
+
+function readEnvelopeThreadId(event: CodexAppServerEnvelope): string | null {
+  const direct = readString(event.params.threadId);
+  if (direct) return direct;
+  const thread = asObject(event.params.thread);
+  const fromThread = readString(thread?.id);
+  if (fromThread) return fromThread;
+  if (event.kind === "serverRequest" && isLegacyApprovalRequest(event.method)) {
+    return readString(event.params.conversationId);
+  }
+  return null;
+}
+
+function createEventKey(
+  event: CodexAppServerEnvelope,
+  streamId: string | undefined,
+) {
+  if (streamId) return `${streamId}:${event.sequence}`;
   const turn = asObject(event.params.turn);
   const turnId = readString(event.params.turnId) ?? readString(turn?.id);
-  const threadId = readString(event.params.threadId) ?? "unknown-thread";
+  const threadId = readEnvelopeThreadId(event) ?? "unknown-thread";
   const scope =
     turnId ??
     (event.kind === "serverRequest"

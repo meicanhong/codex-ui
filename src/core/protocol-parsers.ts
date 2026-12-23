@@ -3,13 +3,7 @@ import type {
   CodexAppServerEnvelope,
   CodexNetworkPolicyAmendment,
 } from "./events.js";
-import {
-  asObject,
-  isString,
-  readNumber,
-  readNumberOrNull,
-  readString,
-} from "./json.js";
+import { asObject, isString, readNumber, readString } from "./json.js";
 import type {
   CodexErrorInfo,
   CodexJsonValue,
@@ -86,9 +80,13 @@ export function parseCodexErrorInfo(
     "responseTooManyFailedAttempts",
   ] as const;
   for (const key of httpKeys) {
-    const details = asObject(object[key]);
-    const status = readNumberOrNull(details?.httpStatusCode);
-    if (details && (details.httpStatusCode === null || status !== null)) {
+    const details = Object.hasOwn(object, key) ? asObject(object[key]) : null;
+    if (!details) continue;
+    const rawStatus = Object.hasOwn(details, "httpStatusCode")
+      ? details.httpStatusCode
+      : undefined;
+    const status = readNumber(rawStatus);
+    if (rawStatus === undefined || rawStatus === null || status !== null) {
       return { [key]: { httpStatusCode: status } } as CodexErrorInfo;
     }
   }
@@ -109,7 +107,7 @@ export function parseTokenUsage(
   return {
     total,
     last,
-    modelContextWindow: readNumberOrNull(usage.modelContextWindow),
+    modelContextWindow: readNumber(usage.modelContextWindow),
   };
 }
 
@@ -141,18 +139,17 @@ export function parseAvailableApprovalDecisions(
   if (raw === undefined || raw === null) {
     return deriveDefaultApprovalDecisions(event);
   }
-  if (
-    event.method !== "item/commandExecution/requestApproval" ||
-    !Array.isArray(raw)
-  ) {
+  if (!Array.isArray(raw)) {
     return null;
   }
 
   const decisions: CodexApprovalDecision[] = [];
   for (const value of raw) {
     const decision = parseApprovalDecision(value);
-    if (!decision) return null;
-    decisions.push(decision);
+    if (decision) decisions.push(decision);
+  }
+  if (raw.length > 0 && decisions.length === 0) {
+    return deriveDefaultApprovalDecisions(event);
   }
   return decisions;
 }

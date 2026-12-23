@@ -216,10 +216,9 @@ function parseKnownItem(
       const tool = readString(raw.tool);
       const status = parseOneOf(raw.status, TOOL_STATUSES);
       const appContext = parseNullable(raw.appContext, parseMcpAppContext);
-      const mcpAppResourceUri =
-        raw.mcpAppResourceUri === undefined
-          ? undefined
-          : readString(raw.mcpAppResourceUri);
+      const mcpAppResourceUri = parseOptionalNullableString(
+        raw.mcpAppResourceUri,
+      );
       const mcpAppUi = parseOptionalNullable(raw.mcpAppUi, asObject);
       const pluginId = parseNullableString(raw.pluginId);
       const readOnlyHint = parseOptionalNullableBoolean(raw.readOnlyHint);
@@ -232,7 +231,7 @@ function parseKnownItem(
         !status ||
         raw.arguments === undefined ||
         appContext === undefined ||
-        mcpAppResourceUri === null ||
+        mcpAppResourceUri === undefined ||
         mcpAppUi === undefined ||
         pluginId === undefined ||
         readOnlyHint === undefined ||
@@ -251,7 +250,7 @@ function parseKnownItem(
         status,
         arguments: raw.arguments,
         appContext,
-        ...(mcpAppResourceUri !== undefined ? { mcpAppResourceUri } : {}),
+        ...(raw.mcpAppResourceUri !== undefined ? { mcpAppResourceUri } : {}),
         ...(raw.mcpAppUi !== undefined ? { mcpAppUi } : {}),
         pluginId,
         ...(raw.readOnlyHint !== undefined ? { readOnlyHint } : {}),
@@ -372,13 +371,12 @@ function parseKnownItem(
       const status = readString(raw.status);
       const revisedPrompt = parseNullableString(raw.revisedPrompt);
       const result = readString(raw.result);
-      const savedPath =
-        raw.savedPath === undefined ? undefined : readString(raw.savedPath);
+      const savedPath = parseOptionalNullableString(raw.savedPath);
       if (
         status === null ||
         revisedPrompt === undefined ||
         result === null ||
-        savedPath === null
+        savedPath === undefined
       ) {
         return null;
       }
@@ -389,7 +387,7 @@ function parseKnownItem(
         status,
         revisedPrompt,
         result,
-        ...(savedPath !== undefined ? { savedPath } : {}),
+        ...(raw.savedPath !== undefined ? { savedPath } : {}),
       };
     }
     case "enteredReviewMode": {
@@ -463,12 +461,12 @@ function parseFunctionCallOutputContentItem(
     }
     case "input_image": {
       const detail = parseOptionalImageDetail(item.detail);
-      if (detail === null) return null;
+      if (detail === undefined) return null;
       const imageUrl = readString(item.image_url);
       if (imageUrl !== null) {
         return {
           type: "input_image",
-          ...(detail !== undefined ? { detail } : {}),
+          ...(item.detail !== undefined ? { detail } : {}),
           image_url: imageUrl,
         };
       }
@@ -476,7 +474,7 @@ function parseFunctionCallOutputContentItem(
       if (fileId !== null) {
         return {
           type: "input_image",
-          ...(detail !== undefined ? { detail } : {}),
+          ...(item.detail !== undefined ? { detail } : {}),
           file_id: fileId,
         };
       }
@@ -517,21 +515,21 @@ function parseUserInput(value: CodexJsonValue): CodexUserInput | null {
     case "image": {
       const url = readString(input.url);
       const detail = parseOptionalImageDetail(input.detail);
-      if (url === null || detail === null) return null;
+      if (url === null || detail === undefined) return null;
       return {
         type: "image",
         url,
-        ...(detail !== undefined ? { detail } : {}),
+        ...(input.detail !== undefined ? { detail } : {}),
       };
     }
     case "localImage": {
       const path = readString(input.path);
       const detail = parseOptionalImageDetail(input.detail);
-      if (path === null || detail === null) return null;
+      if (path === null || detail === undefined) return null;
       return {
         type: "localImage",
         path,
-        ...(detail !== undefined ? { detail } : {}),
+        ...(input.detail !== undefined ? { detail } : {}),
       };
     }
     case "skill":
@@ -670,18 +668,17 @@ function parseMcpAppContext(value: CodexJsonValue) {
 
 function parseMcpResult(value: CodexJsonValue): CodexMcpToolCallResult | null {
   const result = asObject(value);
-  if (
-    !result ||
-    !Array.isArray(result.content) ||
-    result.structuredContent === undefined ||
-    result._meta === undefined
-  ) {
+  if (!result || !Array.isArray(result.content)) {
     return null;
   }
+  const structuredContent = Object.hasOwn(result, "structuredContent")
+    ? (result.structuredContent ?? null)
+    : null;
+  const meta = Object.hasOwn(result, "_meta") ? (result._meta ?? null) : null;
   return {
     content: result.content,
-    structuredContent: result.structuredContent,
-    _meta: result._meta,
+    structuredContent,
+    _meta: meta,
   };
 }
 
@@ -718,14 +715,24 @@ function parseAgentStates(value: CodexJsonValue | undefined) {
   } = {};
   for (const [key, entry] of Object.entries(states)) {
     if (entry === undefined) {
-      result[key] = undefined;
+      Object.defineProperty(result, key, {
+        value: undefined,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
       continue;
     }
     const state = asObject(entry);
     const status = parseOneOf(state?.status, COLLAB_AGENT_STATUSES);
     const message = parseNullableString(state?.message);
     if (!state || !status || message === undefined) return null;
-    result[key] = { status, message };
+    Object.defineProperty(result, key, {
+      value: { status, message },
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return result;
 }
@@ -768,8 +775,8 @@ function parseWebSearchAction(
 
 function parseOptionalImageDetail(
   value: CodexJsonValue | undefined,
-): CodexImageDetail | undefined | null {
-  if (value === undefined) return undefined;
+): CodexImageDetail | null | undefined {
+  if (value === undefined || value === null) return null;
   if (
     value === "auto" ||
     value === "low" ||
@@ -778,7 +785,7 @@ function parseOptionalImageDetail(
   ) {
     return value;
   }
-  return null;
+  return undefined;
 }
 
 function parseArray<T>(

@@ -30,21 +30,11 @@ export function readNumber(value: CodexJsonValue | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function readNumberOrNull(
-  value: CodexJsonValue | undefined,
-): number | null {
-  return value === null || value === undefined ? null : readNumber(value);
-}
-
-export function readBoolean(value: CodexJsonValue | undefined): boolean | null {
-  return typeof value === "boolean" ? value : null;
-}
-
 export function readObjectField(
   object: CodexJsonObject,
   key: string,
 ): CodexJsonObject | null {
-  return asObject(object[key]);
+  return Object.hasOwn(object, key) ? asObject(object[key]) : null;
 }
 
 export function readObjectString(
@@ -52,6 +42,7 @@ export function readObjectString(
   ...keys: string[]
 ): string | null {
   for (const key of keys) {
+    if (!Object.hasOwn(object, key)) continue;
     const candidate = object[key];
     if (typeof candidate === "string") return candidate;
   }
@@ -63,6 +54,7 @@ export function readObjectNumber(
   ...keys: string[]
 ): number | null {
   for (const key of keys) {
+    if (!Object.hasOwn(object, key)) continue;
     const candidate = object[key];
     if (typeof candidate === "number" && Number.isFinite(candidate)) {
       return candidate;
@@ -76,6 +68,7 @@ export function readObjectBoolean(
   ...keys: string[]
 ): boolean | null {
   for (const key of keys) {
+    if (!Object.hasOwn(object, key)) continue;
     const candidate = object[key];
     if (typeof candidate === "boolean") return candidate;
   }

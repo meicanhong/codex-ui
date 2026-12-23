@@ -1,5 +1,5 @@
 import type { CodexAppServerEnvelope } from "../events.js";
-import { asObject, readNumber, readNumberOrNull, readString } from "../json.js";
+import { asObject, readNumber, readString } from "../json.js";
 import { normalizeCodexThreadItem } from "../normalizer.js";
 import type {
   CodexJsonObject,
@@ -11,7 +11,13 @@ import {
   type CodexTurnState,
   createCodexTurnState,
 } from "../state.js";
-import { preserveUnknown, upsertTurn } from "./state-helpers.js";
+import {
+  getOwnRecordValue,
+  preserveUnknown,
+  upsertTurn,
+} from "./state-helpers.js";
+
+const MAX_REASONING_PART_INDEX = 1_000;
 
 export function applyItemSnapshot(
   state: CodexThreadState,
@@ -23,14 +29,15 @@ export function applyItemSnapshot(
   const item = normalizeCodexThreadItem(event.params.item);
   if (!turnId || !item) return preserveUnknown(state, event);
 
-  const current = state.turnsById[turnId] ?? createCodexTurnState(turnId);
+  const current =
+    getOwnRecordValue(state.turnsById, turnId) ?? createCodexTurnState(turnId);
   const turn = upsertItem(
     current,
     item,
     lifecycle,
     event.sequence,
-    readNumberOrNull(event.params.startedAtMs),
-    readNumberOrNull(event.params.completedAtMs),
+    readNumber(event.params.startedAtMs),
+    readNumber(event.params.completedAtMs),
     asObject(event.params.item) ?? {},
   );
   return upsertTurn(state, turn, threadId);
@@ -46,6 +53,7 @@ export function applyTextDelta(
 
   return updateActiveItem(state, event, (currentItem, itemId) => {
     const item = currentItem?.item ?? createPlaceholderItem(itemType, itemId);
+    if (item.type !== itemType) return null;
     if (item.type === "agentMessage") {
       return { item: { ...item, text: item.text + delta } };
     }
@@ -74,7 +82,13 @@ export function applyIndexedTextDelta(
   const index = readNumber(
     event.params[field === "summary" ? "summaryIndex" : "contentIndex"],
   );
-  if (delta === null || index === null || index < 0) {
+  if (
+    delta === null ||
+    index === null ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index > MAX_REASONING_PART_INDEX
+  ) {
     return preserveUnknown(state, event);
   }
 
@@ -96,7 +110,8 @@ export function applyReasoningSummaryPartAdded(
   if (
     summaryIndex === null ||
     !Number.isInteger(summaryIndex) ||
-    summaryIndex < 0
+    summaryIndex < 0 ||
+    summaryIndex > MAX_REASONING_PART_INDEX
   ) {
     return preserveUnknown(state, event);
   }
@@ -168,14 +183,21 @@ export function upsertItem(
   completedAtMs: number | null,
   raw: CodexJsonObject,
 ): CodexTurnState {
-  const existing = turn.itemsById[item.id];
+  const existing = getOwnRecordValue(turn.itemsById, item.id);
   if (existing?.lifecycle === "completed" && lifecycle === "started") {
     return turn;
   }
+  const mergedItem =
+    existing &&
+    existing.lifecycle === "started" &&
+    lifecycle === "started" &&
+    existing.item.type === item.type
+      ? mergeStartedItem(existing.item, item)
+      : item;
   const nextItem: CodexItemState = existing
     ? {
         ...existing,
-        item,
+        item: mergedItem,
         lifecycle,
         lastSeenSequence: sequence,
         startedAtMs: startedAtMs ?? existing.startedAtMs,
@@ -213,8 +235,9 @@ function updateActiveItem(
   if (!location) return preserveUnknown(state, event);
 
   const currentTurn =
-    state.turnsById[location.turnId] ?? createCodexTurnState(location.turnId);
-  const currentItem = currentTurn.itemsById[location.itemId];
+    getOwnRecordValue(state.turnsById, location.turnId) ??
+    createCodexTurnState(location.turnId);
+  const currentItem = getOwnRecordValue(currentTurn.itemsById, location.itemId);
   if (currentItem?.lifecycle === "completed") return state;
 
   const updated = updater(currentItem, location.itemId);
@@ -304,6 +327,52 @@ function createPlaceholderItem(
     error: null,
     durationMs: null,
   };
+}
+
+function mergeStartedItem(
+  existing: CodexRenderableThreadItem,
+  incoming: CodexRenderableThreadItem,
+): CodexRenderableThreadItem {
+  if (existing.type === "agentMessage" && incoming.type === "agentMessage") {
+    return incoming.text.length === 0 && existing.text.length > 0
+      ? { ...incoming, text: existing.text }
+      : incoming;
+  }
+  if (existing.type === "plan" && incoming.type === "plan") {
+    return incoming.text.length === 0 && existing.text.length > 0
+      ? { ...incoming, text: existing.text }
+      : incoming;
+  }
+  if (
+    existing.type === "commandExecution" &&
+    incoming.type === "commandExecution"
+  ) {
+    return (!incoming.aggregatedOutput ||
+      incoming.aggregatedOutput.length === 0) &&
+      existing.aggregatedOutput &&
+      existing.aggregatedOutput.length > 0
+      ? { ...incoming, aggregatedOutput: existing.aggregatedOutput }
+      : incoming;
+  }
+  if (existing.type === "reasoning" && incoming.type === "reasoning") {
+    const summary =
+      incoming.summary.length === 0 && existing.summary.length > 0
+        ? existing.summary
+        : incoming.summary;
+    const content =
+      incoming.content.length === 0 && existing.content.length > 0
+        ? existing.content
+        : incoming.content;
+    return summary === incoming.summary && content === incoming.content
+      ? incoming
+      : { ...incoming, summary, content };
+  }
+  if (existing.type === "fileChange" && incoming.type === "fileChange") {
+    return incoming.changes.length === 0 && existing.changes.length > 0
+      ? { ...incoming, changes: existing.changes }
+      : incoming;
+  }
+  return incoming;
 }
 
 function readItemLocation(event: CodexAppServerEnvelope) {

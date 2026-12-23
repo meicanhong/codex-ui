@@ -1132,4 +1132,471 @@ describe("reduceCodexEvent", () => {
       `${"a".repeat(500)}b`,
     );
   });
+
+  it("marks initial items in turn/started as started so later deltas still apply", () => {
+    const state = replayCodexEvents([
+      notification(1, "turn/started", {
+        threadId: "thread-1",
+        turn: {
+          id: "turn-1",
+          status: "inProgress",
+          items: [
+            {
+              type: "agentMessage",
+              id: "msg-1",
+              text: "Hello",
+              phase: "commentary",
+              memoryCitation: null,
+            },
+          ],
+          error: null,
+          startedAt: 10,
+          completedAt: null,
+          durationMs: null,
+        },
+      }),
+      notification(2, "item/agentMessage/delta", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "msg-1",
+        delta: " world",
+      }),
+    ]);
+
+    const itemState = state.turnsById["turn-1"]?.itemsById["msg-1"];
+    expect(itemState?.lifecycle).toBe("started");
+    expect(itemState?.item).toMatchObject({
+      type: "agentMessage",
+      text: "Hello world",
+    });
+  });
+
+  it("preserves accumulated streaming content when item/started arrives after deltas", () => {
+    const state = replayCodexEvents([
+      notification(1, "item/agentMessage/delta", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "msg-1",
+        delta: "streamed reply",
+      }),
+      notification(2, "item/started", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        startedAtMs: 1_000,
+        item: {
+          type: "agentMessage",
+          id: "msg-1",
+          text: "",
+          phase: "final_answer",
+          memoryCitation: null,
+        },
+      }),
+      notification(3, "item/commandExecution/outputDelta", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "cmd-1",
+        delta: "line 1\n",
+      }),
+      notification(4, "item/started", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        startedAtMs: 1_100,
+        item: {
+          type: "commandExecution",
+          id: "cmd-1",
+          command: "ls",
+          cwd: "/workspace",
+          processId: null,
+          source: "agent",
+          status: "inProgress",
+          commandActions: [],
+          aggregatedOutput: null,
+          exitCode: null,
+          durationMs: null,
+        },
+      }),
+      notification(5, "item/reasoning/summaryTextDelta", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "reason-1",
+        summaryIndex: 0,
+        delta: "thinking",
+      }),
+      notification(6, "item/started", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        item: {
+          type: "reasoning",
+          id: "reason-1",
+          summary: [],
+          content: [],
+        },
+      }),
+      notification(7, "item/plan/delta", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "plan-1",
+        delta: "step 1",
+      }),
+      notification(8, "item/started", {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        item: {
+          type: "plan",
+          id: "plan-1",
+          text: "",
+        },
+      }),
+    ]);
+
+    const turn = state.turnsById["turn-1"];
+    expect(turn?.itemsById["msg-1"]?.item).toMatchObject({
+      type: "agentMessage",
+      text: "streamed reply",
+      phase: "final_answer",
+    });
+    expect(turn?.itemsById["cmd-1"]?.item).toMatchObject({
+      type: "commandExecution",
+      command: "ls",
+      aggregatedOutput: "line 1\n",
+    });
+    expect(turn?.itemsById["reason-1"]?.item).toMatchObject({
+      type: "reasoning",
+      summary: ["thinking"],
+    });
+    expect(turn?.itemsById["plan-1"]?.item).toMatchObject({
+      type: "plan",
+      text: "step 1",
+    });
+  });
+
+  it("preserves item insertion order across reconnected streams when sequence resets", () => {
+    const state = replayCodexEvents([
+      {
+        ...notification(10, "item/started", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "agentMessage",
+            id: "item-first",
+            text: "first",
+            phase: null,
+            memoryCitation: null,
+          },
+        }),
+        streamId: "stream-1",
+      },
+      {
+        ...notification(1, "item/started", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          item: {
+            type: "agentMessage",
+            id: "item-second",
+            text: "second",
+            phase: null,
+            memoryCitation: null,
+          },
+        }),
+        streamId: "stream-2",
+      },
+    ]);
+
+    const turn = state.turnsById["turn-1"];
+    expect(turn).toBeDefined();
+    expect(
+      selectTurnItems(turn as NonNullable<typeof turn>).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["item-first", "item-second"]);
+  });
+
+  it("isolates threadId so stale events from another thread cannot pollute state", () => {
+    let state = reduceCodexEvent(createCodexThreadState("thread-2"), {
+      ...notification(1, "turn/started", {
+        threadId: "thread-1",
+        turn: { id: "stale-turn", items: [], status: "inProgress" },
+      }),
+    });
+    state = reduceCodexEvent(
+      state,
+      notification(2, "thread/started", {
+        thread: { id: "thread-1" },
+      }),
+    );
+    state = reduceCodexEvent(state, {
+      kind: "transportError",
+      threadId: "thread-1",
+      turnId: "stale-turn",
+      code: "stale",
+      message: "stale error",
+      occurredAt: 100,
+    });
+
+    expect(state.threadId).toBe("thread-2");
+    expect(state.turnOrder).toEqual([]);
+    expect(state.lastError).toBeNull();
+    expect(state.seenEventKeys).toEqual([]);
+
+    const initialized = reduceCodexEvent(
+      createCodexThreadState(),
+      notification(1, "thread/started", {
+        thread: { id: "thread-fresh" },
+      }),
+    );
+    expect(initialized.threadId).toBe("thread-fresh");
+  });
+
+  it("keeps approval tables atomic on malformed decisions and filters unknown future decisions", () => {
+    const malformed: CodexAppServerEnvelope = {
+      kind: "serverRequest",
+      requestId: "bad-approval",
+      sequence: 1,
+      receivedAt: 10,
+      method: "item/commandExecution/requestApproval",
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "cmd-1",
+        availableDecisions: "not-an-array",
+      },
+      raw: {},
+    };
+    const afterMalformed = reduceCodexEvent(
+      createCodexThreadState(),
+      malformed,
+    );
+    expect(afterMalformed.serverRequestsById["bad-approval"]).toBeUndefined();
+    expect(afterMalformed.approvalsById["bad-approval"]).toBeUndefined();
+    expect(afterMalformed.unknownEvents).toHaveLength(1);
+
+    const fileWithUnknownVariant: CodexAppServerEnvelope = {
+      kind: "serverRequest",
+      requestId: "file-mixed",
+      sequence: 2,
+      receivedAt: 11,
+      method: "item/fileChange/requestApproval",
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "file-1",
+        availableDecisions: ["accept", { futureDecision: true }, "cancel"],
+      },
+      raw: {},
+    };
+    const allUnknown: CodexAppServerEnvelope = {
+      kind: "serverRequest",
+      requestId: "file-all-unknown",
+      sequence: 3,
+      receivedAt: 12,
+      method: "item/fileChange/requestApproval",
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "file-2",
+        availableDecisions: [{ futureDecision: true }],
+      },
+      raw: {},
+    };
+
+    const state = replayCodexEvents([fileWithUnknownVariant, allUnknown]);
+    expect(state.approvalsById["file-mixed"]?.availableDecisions).toEqual([
+      "accept",
+      "cancel",
+    ]);
+    expect(state.approvalsById["file-all-unknown"]?.availableDecisions).toEqual(
+      ["accept", "acceptForSession", "cancel"],
+    );
+    expect(state.unknownEvents).toEqual([]);
+  });
+
+  it("accepts HTTP codexErrorInfo objects when httpStatusCode is omitted", () => {
+    const state = replayCodexEvents([
+      notification(1, "turn/completed", {
+        threadId: "thread-1",
+        turn: {
+          id: "turn-1",
+          items: [],
+          status: "failed",
+          error: {
+            message: "connection failed",
+            codexErrorInfo: { httpConnectionFailed: {} },
+            additionalDetails: null,
+          },
+          startedAt: 10,
+          completedAt: 12,
+          durationMs: 2_000,
+        },
+      }),
+    ]);
+
+    expect(state.turnsById["turn-1"]?.error?.codexErrorInfo).toEqual({
+      httpConnectionFailed: { httpStatusCode: null },
+    });
+  });
+
+  it("hardens against NaN sequences, prototype-keyed IDs, cross-type deltas, and oversized indexes", () => {
+    let state = reduceCodexEvent(createCodexThreadState(), {
+      ...notification(Number.NaN, "turn/started", {
+        threadId: "thread-1",
+        turn: { id: "turn-nan", items: [], status: "inProgress" },
+      }),
+      streamId: "stream-1",
+    });
+    expect(state.turnOrder).toEqual([]);
+    expect(state.latestSequenceByStream).toEqual({});
+
+    // Prototype-keyed IDs must not collide with Object.prototype properties.
+    state = replayCodexEvents(
+      [
+        {
+          ...notification(1, "turn/started", {
+            threadId: "thread-1",
+            turn: { id: "constructor", items: [], status: "inProgress" },
+          }),
+          streamId: "toString",
+        },
+        {
+          ...notification(2, "item/started", {
+            threadId: "thread-1",
+            turnId: "constructor",
+            item: { type: "plan", id: "valueOf", text: "plan text" },
+          }),
+          streamId: "toString",
+        },
+        // Cross-type delta targeting existing "plan" item must be rejected.
+        {
+          ...notification(3, "item/agentMessage/delta", {
+            threadId: "thread-1",
+            turnId: "constructor",
+            itemId: "valueOf",
+            delta: "wrong-type",
+          }),
+          streamId: "toString",
+        },
+        // Non-integer and oversized reasoning indexes must be rejected.
+        {
+          ...notification(4, "item/reasoning/summaryTextDelta", {
+            threadId: "thread-1",
+            turnId: "constructor",
+            itemId: "reason-bad",
+            summaryIndex: 1.5,
+            delta: "float",
+          }),
+          streamId: "toString",
+        },
+        {
+          ...notification(5, "item/reasoning/summaryTextDelta", {
+            threadId: "thread-1",
+            turnId: "constructor",
+            itemId: "reason-bad",
+            summaryIndex: 100_000,
+            delta: "oom",
+          }),
+          streamId: "toString",
+        },
+      ],
+      state,
+    );
+
+    const turn = state.turnsById.constructor;
+    expect(turn?.itemsById.valueOf?.item).toEqual({
+      type: "plan",
+      id: "valueOf",
+      text: "plan text",
+    });
+    expect(turn?.itemsById["reason-bad"]).toBeUndefined();
+    expect(state.unknownEvents).toHaveLength(3);
+  });
+
+  it("refuses out-of-order turn/started downgrade and settles pending approvals on turn/completed and connection transportError", () => {
+    let state = replayCodexEvents([
+      notification(1, "turn/started", {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "inProgress", startedAt: 10 },
+      }),
+      {
+        kind: "serverRequest",
+        requestId: "req-1",
+        sequence: 2,
+        receivedAt: 11,
+        method: "item/commandExecution/requestApproval",
+        params: { threadId: "thread-1", turnId: "turn-1", itemId: "cmd-1" },
+        raw: {},
+      },
+      notification(3, "turn/completed", {
+        threadId: "thread-1",
+        turn: {
+          id: "turn-1",
+          items: [],
+          status: "completed",
+          error: null,
+          startedAt: 10,
+          completedAt: 20,
+          durationMs: 10,
+        },
+      }),
+      // Out-of-order turn/started must not downgrade completed turn.
+      notification(4, "turn/started", {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "inProgress", startedAt: 10 },
+      }),
+      // Late serverRequest/resolved must not overwrite already-failed approval.
+      notification(5, "serverRequest/resolved", {
+        threadId: "thread-1",
+        requestId: "req-1",
+      }),
+    ]);
+
+    expect(state.turnsById["turn-1"]?.status).toBe("completed");
+    expect(state.approvalsById["req-1"]?.status).toBe("failed");
+    expect(state.serverRequestsById["req-1"]?.status).toBe("failed");
+
+    // Connection-level transportError (turnId: null) must fail all pending requests.
+    state = reduceCodexEvent(state, {
+      kind: "serverRequest",
+      requestId: "req-2",
+      sequence: 6,
+      receivedAt: 30,
+      method: "item/commandExecution/requestApproval",
+      params: { threadId: "thread-1", turnId: "turn-2", itemId: "cmd-2" },
+      raw: {},
+    });
+    state = reduceCodexEvent(state, {
+      kind: "transportError",
+      threadId: "thread-1",
+      turnId: null,
+      code: "disconnected",
+      message: "stream lost",
+      occurredAt: 40,
+    });
+    expect(state.approvalsById["req-2"]?.status).toBe("failed");
+    expect(state.serverRequestsById["req-2"]?.status).toBe("failed");
+  });
+
+  it("caps seenEventKeys and unknownEvents to prevent unbounded memory growth", () => {
+    let state = createCodexThreadState("thread-1");
+    for (let i = 1; i <= 4_200; i += 1) {
+      state = reduceCodexEvent(
+        state,
+        notification(i, "item/agentMessage/delta", {
+          threadId: "thread-1",
+          turnId: "turn-1",
+          itemId: "msg-1",
+          delta: "x",
+        }),
+      );
+    }
+    expect(state.seenEventKeys).toHaveLength(4_096);
+
+    for (let i = 1; i <= 250; i += 1) {
+      state = reduceCodexEvent(
+        state,
+        notification(10_000 + i, "future/unknown", {
+          threadId: "thread-1",
+        }),
+      );
+    }
+    expect(state.unknownEvents).toHaveLength(200);
+  });
 });

@@ -1,21 +1,25 @@
 import type { CodexAppServerEnvelope, CodexLocalEvent } from "../events.js";
-import { readNumberOrNull, readString } from "../json.js";
+import { readNumber, readString } from "../json.js";
 import {
   isApprovalRequest,
   isLegacyApprovalRequest,
   parseAvailableApprovalDecisions,
 } from "../protocol-parsers.js";
 import type { CodexThreadState } from "../state.js";
-import { preserveUnknown } from "./state-helpers.js";
+import {
+  getOwnRecordValue,
+  preserveUnknown,
+  resolveThreadId,
+} from "./state-helpers.js";
 
 export function applyApprovalResolved(
   state: CodexThreadState,
   event: Extract<CodexLocalEvent, { kind: "approvalResolved" }>,
 ): CodexThreadState {
   const key = String(event.requestId);
-  const approval = state.approvalsById[key];
+  const approval = getOwnRecordValue(state.approvalsById, key);
   if (!approval || approval.status !== "pending") return state;
-  const request = state.serverRequestsById[key];
+  const request = getOwnRecordValue(state.serverRequestsById, key);
   return {
     ...state,
     approvalsById: {
@@ -46,9 +50,9 @@ export function applyServerRequestResponded(
   event: Extract<CodexLocalEvent, { kind: "serverRequestResponded" }>,
 ): CodexThreadState {
   const key = String(event.requestId);
-  const request = state.serverRequestsById[key];
+  const request = getOwnRecordValue(state.serverRequestsById, key);
   if (!request || request.status !== "pending") return state;
-  const approval = state.approvalsById[key];
+  const approval = getOwnRecordValue(state.approvalsById, key);
   return {
     ...state,
     serverRequestsById: {
@@ -99,38 +103,44 @@ export function applyServerRequest(
     params: event.params,
     raw: event.raw,
   };
-  const next: CodexThreadState = {
+  if (isApprovalRequest(event.method)) {
+    const availableDecisions = parseAvailableApprovalDecisions(event);
+    if (!availableDecisions) {
+      return preserveUnknown(state, event);
+    }
+    return {
+      ...state,
+      threadId: resolveThreadId(state.threadId, request.threadId),
+      serverRequestsById: {
+        ...state.serverRequestsById,
+        [key]: request,
+      },
+      approvalsById: {
+        ...state.approvalsById,
+        [key]: {
+          requestId: event.requestId,
+          method: event.method,
+          threadId: request.threadId,
+          turnId: request.turnId,
+          itemId: request.itemId,
+          reason: readString(event.params.reason),
+          startedAtMs: readNumber(event.params.startedAtMs),
+          availableDecisions,
+          status: "pending",
+          decision: null,
+          resolvedAt: null,
+          params: event.params,
+          raw: event.raw,
+        },
+      },
+    };
+  }
+  return {
     ...state,
-    threadId: request.threadId ?? state.threadId,
+    threadId: state.threadId ?? request.threadId,
     serverRequestsById: {
       ...state.serverRequestsById,
       [key]: request,
-    },
-  };
-  if (!isApprovalRequest(event.method)) return next;
-  const availableDecisions = parseAvailableApprovalDecisions(event);
-  if (!availableDecisions) {
-    return preserveUnknown(next, event);
-  }
-  return {
-    ...next,
-    approvalsById: {
-      ...next.approvalsById,
-      [key]: {
-        requestId: event.requestId,
-        method: event.method,
-        threadId: request.threadId,
-        turnId: request.turnId,
-        itemId: request.itemId,
-        reason: readString(event.params.reason),
-        startedAtMs: readNumberOrNull(event.params.startedAtMs),
-        availableDecisions,
-        status: "pending",
-        decision: null,
-        resolvedAt: null,
-        params: event.params,
-        raw: event.raw,
-      },
     },
   };
 }
@@ -144,12 +154,14 @@ export function applyServerRequestResolved(
     return preserveUnknown(state, event);
   }
   const key = String(requestId);
-  const request = state.serverRequestsById[key];
-  const approval = state.approvalsById[key];
-  if (!request && !approval) return state;
+  const request = getOwnRecordValue(state.serverRequestsById, key);
+  const approval = getOwnRecordValue(state.approvalsById, key);
+  const canResolveRequest = request?.status === "pending";
+  const canResolveApproval = approval?.status === "pending";
+  if (!canResolveRequest && !canResolveApproval) return state;
   return {
     ...state,
-    serverRequestsById: request
+    serverRequestsById: canResolveRequest
       ? {
           ...state.serverRequestsById,
           [key]: {
@@ -159,7 +171,7 @@ export function applyServerRequestResolved(
           },
         }
       : state.serverRequestsById,
-    approvalsById: approval
+    approvalsById: canResolveApproval
       ? {
           ...state.approvalsById,
           [key]: {
@@ -179,11 +191,13 @@ export function failPendingRequests<
     resolvedAt: number | null;
   },
 >(records: Record<string, T>, turnId: string | null, failedAt: number) {
-  if (!turnId) return records;
   let changed = false;
   const next = Object.fromEntries(
     Object.entries(records).map(([key, value]) => {
-      if (value.status !== "pending" || value.turnId !== turnId) {
+      if (
+        value.status !== "pending" ||
+        (turnId !== null && value.turnId !== turnId)
+      ) {
         return [key, value];
       }
       changed = true;
@@ -197,7 +211,10 @@ function findActiveTurnId(state: CodexThreadState, threadId: string | null) {
   if (threadId && state.threadId && threadId !== state.threadId) return null;
   for (let index = state.turnOrder.length - 1; index >= 0; index -= 1) {
     const turnId = state.turnOrder[index];
-    if (turnId && state.turnsById[turnId]?.status === "inProgress") {
+    if (
+      turnId &&
+      getOwnRecordValue(state.turnsById, turnId)?.status === "inProgress"
+    ) {
       return turnId;
     }
   }

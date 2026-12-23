@@ -82,12 +82,12 @@ export type CodexUserInput =
   | { type: "text"; text: string; text_elements: CodexTextElement[] }
   | {
       type: "image";
-      detail?: CodexImageDetail;
+      detail?: CodexImageDetail | null;
       url: string;
     }
   | {
       type: "localImage";
-      detail?: CodexImageDetail;
+      detail?: CodexImageDetail | null;
       path: string;
     }
   | { type: "skill"; name: string; path: string }
@@ -97,7 +97,7 @@ export type CodexFunctionCallOutputContentItem =
   | { type: "input_text"; text: string }
   | ({
       type: "input_image";
-      detail?: CodexImageDetail;
+      detail?: CodexImageDetail | null;
     } & ({ image_url: string } | { file_id: string }))
   | ({
       type: "input_audio";
@@ -234,7 +234,7 @@ export type CodexThreadItem = CodexThreadItemTimestamps &
           linkId: string | null;
           resourceUri: string | null;
         } | null;
-        mcpAppResourceUri?: string;
+        mcpAppResourceUri?: string | null;
         mcpAppUi?: CodexJsonObject | null;
         pluginId: string | null;
         readOnlyHint?: boolean | null;
@@ -300,7 +300,7 @@ export type CodexThreadItem = CodexThreadItemTimestamps &
         status: string;
         revisedPrompt: string | null;
         result: string;
-        savedPath?: string;
+        savedPath?: string | null;
       }
     | { type: "enteredReviewMode"; id: string; review: string }
     | { type: "exitedReviewMode"; id: string; review: string }

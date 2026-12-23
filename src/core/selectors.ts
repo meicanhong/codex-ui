@@ -5,19 +5,25 @@ import type {
 } from "./state.js";
 
 export function selectTurns(state: CodexThreadState): CodexTurnState[] {
-  return state.turnOrder.flatMap((turnId) => {
-    const turn = state.turnsById[turnId];
-    return turn ? [turn] : [];
-  });
+  const turns: CodexTurnState[] = [];
+  for (const turnId of state.turnOrder) {
+    if (Object.hasOwn(state.turnsById, turnId)) {
+      const turn = state.turnsById[turnId];
+      if (turn) turns.push(turn);
+    }
+  }
+  return turns;
 }
 
 export function selectTurnItems(turn: CodexTurnState): CodexItemState[] {
-  return turn.itemOrder
-    .flatMap((itemId) => {
+  const items: CodexItemState[] = [];
+  for (const itemId of turn.itemOrder) {
+    if (Object.hasOwn(turn.itemsById, itemId)) {
       const item = turn.itemsById[itemId];
-      return item ? [item] : [];
-    })
-    .sort((left, right) => left.firstSeenSequence - right.firstSeenSequence);
+      if (item) items.push(item);
+    }
+  }
+  return items;
 }
 
 export function selectPendingApprovals(state: CodexThreadState) {
