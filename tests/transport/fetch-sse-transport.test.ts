@@ -1021,4 +1021,362 @@ describe("createFetchSseCodexTransport", () => {
       protocol_version: 2,
     });
   });
+
+  it("reconnects background SSE with Last-Event-ID, resumes afterSequence, and skips duplicate frames", async () => {
+    const started = {
+      kind: "notification",
+      method: "turn/started",
+      params: {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "inProgress" },
+      },
+      sequence: 2,
+      receivedAt: 100,
+      raw: {},
+    };
+    const delta = {
+      kind: "notification",
+      method: "item/agentMessage/delta",
+      params: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "m1",
+        delta: "hi",
+      },
+      sequence: 3,
+      receivedAt: 110,
+      raw: {},
+    };
+    const completed = {
+      kind: "notification",
+      method: "turn/completed",
+      params: {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "completed" },
+      },
+      sequence: 4,
+      receivedAt: 120,
+      raw: {},
+    };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        rawSseResponse(
+          `id: 2\nevent: app_server_event\ndata: ${JSON.stringify(started)}\n\n`,
+        ),
+      )
+      .mockResolvedValueOnce(
+        rawSseResponse(
+          // Duplicate frame 2 replayed on reconnect should be skipped
+          `id: 2\nevent: app_server_event\ndata: ${JSON.stringify(started)}\n\n` +
+            `id: 3\nevent: app_server_event\ndata: ${JSON.stringify(delta)}\n\n` +
+            `id: 4\nevent: app_server_event\ndata: ${JSON.stringify(completed)}\n\n` +
+            'id: 5\nevent: completed\ndata: {"status":"completed"}\n\n',
+        ),
+      );
+
+    const transport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      backgroundTurns: {
+        activeTurnUrl: "/active",
+        eventsUrl: (turnId, conversationId, afterSequence) =>
+          `/turns/${conversationId}/${turnId}/events?after=${afterSequence}`,
+        interruptUrl: "/interrupt",
+      },
+      backgroundReconnectDelayMs: 0,
+      backgroundReconnectAttempts: 3,
+      fetch: fetchMock,
+    });
+
+    const subscribe = transport.subscribeBackgroundTurn;
+    expect(subscribe).toBeDefined();
+    if (!subscribe) return;
+
+    const events = await collectTurn(
+      subscribe({
+        conversationId: "conv-1",
+        turnId: "turn-1",
+        afterSequence: 1,
+      }),
+    );
+
+    expect(events.map((event) => [event.method, event.sequence])).toEqual([
+      ["turn/started", 2],
+      ["item/agentMessage/delta", 3],
+      ["turn/completed", 4],
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/turns/conv-1/turn-1/events?after=1",
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("Last-Event-ID"),
+    ).toBe("1");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "/turns/conv-1/turn-1/events?after=2",
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Last-Event-ID"),
+    ).toBe("2");
+  });
+
+  it("does not reset afterSequence cursor on empty SSE id fields", async () => {
+    const first = {
+      kind: "notification",
+      method: "turn/started",
+      params: {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "inProgress" },
+      },
+      sequence: 5,
+      receivedAt: 100,
+      raw: {},
+    };
+    const completed = {
+      kind: "notification",
+      method: "turn/completed",
+      params: {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "completed" },
+      },
+      sequence: 6,
+      receivedAt: 120,
+      raw: {},
+    };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        rawSseResponse(
+          `id:   \nevent: app_server_event\ndata: ${JSON.stringify(first)}\n\n`,
+        ),
+      )
+      .mockResolvedValueOnce(
+        rawSseResponse(
+          `id:\nevent: app_server_event\ndata: ${JSON.stringify(completed)}\n\n`,
+        ),
+      );
+
+    const transport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      backgroundTurns: {
+        activeTurnUrl: "/active",
+        eventsUrl: (_turnId, _conversationId, afterSequence) =>
+          `/events?after=${afterSequence}`,
+        interruptUrl: "/interrupt",
+      },
+      backgroundReconnectDelayMs: 0,
+      backgroundReconnectAttempts: 2,
+      fetch: fetchMock,
+    });
+
+    const subscribe = transport.subscribeBackgroundTurn;
+    expect(subscribe).toBeDefined();
+    if (!subscribe) return;
+
+    const events = await collectTurn(
+      subscribe({
+        conversationId: "conv-1",
+        turnId: "turn-1",
+        afterSequence: 4,
+      }),
+    );
+
+    expect(events.map((event) => event.sequence)).toEqual([5, 6]);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/events?after=5");
+    expect(
+      new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get("Last-Event-ID"),
+    ).toBe("5");
+  });
+
+  it("stops reconnecting when server only replays duplicate frames with no cursor progress", async () => {
+    const duplicate = {
+      kind: "notification",
+      method: "turn/started",
+      params: {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "inProgress" },
+      },
+      sequence: 2,
+      receivedAt: 100,
+      raw: {},
+    };
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        rawSseResponse(
+          `id: 2\nevent: app_server_event\ndata: ${JSON.stringify(duplicate)}\n\n`,
+        ),
+      ),
+    );
+
+    const transport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      backgroundTurns: {
+        activeTurnUrl: "/active",
+        eventsUrl: "/events",
+        interruptUrl: "/interrupt",
+      },
+      backgroundReconnectDelayMs: 0,
+      backgroundReconnectAttempts: 2,
+      fetch: fetchMock,
+    });
+
+    const subscribe = transport.subscribeBackgroundTurn;
+    expect(subscribe).toBeDefined();
+    if (!subscribe) return;
+
+    await expect(
+      collectTurn(
+        subscribe({
+          conversationId: "conv-1",
+          turnId: "turn-1",
+          afterSequence: 2,
+        }),
+      ),
+    ).rejects.toMatchObject<CodexTransportError>({
+      code: "codex_turn_subscription_unavailable",
+    });
+    // Initial connection + 2 retries = 3 total fetches, no infinite loop.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not retry permanent 401 or 404 errors during background subscription and preserves HTTP status", async () => {
+    for (const status of [401, 404]) {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        new Response("not authorized or missing", {
+          status,
+          statusText: status === 401 ? "Unauthorized" : "Not Found",
+        }),
+      );
+      const transport = createFetchSseCodexTransport({
+        statusUrl: "/status",
+        startTurnUrl: "/turns",
+        backgroundTurns: {
+          activeTurnUrl: "/active",
+          eventsUrl: "/events",
+          interruptUrl: "/interrupt",
+        },
+        backgroundReconnectDelayMs: 0,
+        backgroundReconnectAttempts: 5,
+        fetch: fetchMock,
+      });
+
+      const subscribe = transport.subscribeBackgroundTurn;
+      expect(subscribe).toBeDefined();
+      if (!subscribe) return;
+
+      await expect(
+        collectTurn(
+          subscribe({
+            conversationId: "conv-1",
+            turnId: "turn-1",
+          }),
+        ),
+      ).rejects.toMatchObject({
+        code: "codex_turn_subscription_unavailable",
+        details: expect.objectContaining({
+          status,
+          body: "not authorized or missing",
+        }),
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("treats turn/completed as terminal in subscribeBackgroundTurn without reconnecting", async () => {
+    const completed = {
+      kind: "notification",
+      method: "turn/completed",
+      params: {
+        threadId: "thread-1",
+        turn: { id: "turn-1", items: [], status: "completed" },
+      },
+      sequence: 1,
+      receivedAt: 200,
+      raw: {},
+    };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        rawSseResponse(
+          `id: 1\nevent: app_server_event\ndata: ${JSON.stringify(completed)}\n\n`,
+        ),
+      );
+    const transport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      backgroundTurns: {
+        activeTurnUrl: "/active",
+        eventsUrl: "/events",
+        interruptUrl: "/interrupt",
+      },
+      backgroundReconnectDelayMs: 0,
+      backgroundReconnectAttempts: 3,
+      fetch: fetchMock,
+    });
+
+    const subscribe = transport.subscribeBackgroundTurn;
+    expect(subscribe).toBeDefined();
+    if (!subscribe) return;
+
+    const events = await collectTurn(
+      subscribe({
+        conversationId: "conv-1",
+        turnId: "turn-1",
+      }),
+    );
+
+    expect(events.map((event) => event.method)).toEqual(["turn/completed"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies later enabled: false override for the same skill path", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        data: [
+          {
+            cwd: "/workspace/a",
+            skills: [
+              {
+                name: "flaky-skill",
+                description: "Enabled initially",
+                path: "/skills/flaky/SKILL.md",
+                enabled: true,
+              },
+              {
+                name: "kept-skill",
+                description: "Still enabled",
+                path: "/skills/kept/SKILL.md",
+                enabled: true,
+              },
+            ],
+          },
+          {
+            cwd: "/workspace/b",
+            skills: [
+              {
+                name: "flaky-skill",
+                description: "Disabled by override",
+                path: "/skills/flaky/SKILL.md",
+                enabled: false,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const transport = createFetchSseCodexTransport({
+      statusUrl: "/status",
+      startTurnUrl: "/turns",
+      skillsUrl: "/skills",
+      fetch: fetchMock,
+    });
+
+    const skills = await transport.listSkills?.();
+    expect(skills?.map((skill) => skill.name)).toEqual(["kept-skill"]);
+  });
 });

@@ -99,4 +99,99 @@ describe("createFetchCodexSessionTransport", () => {
       code: "codex_session_list_failed",
     });
   });
+
+  it("accepts 204 No Content responses for archiveSession and deleteSession", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const transport = createFetchCodexSessionTransport({
+      sessionsUrl: "/api/sessions",
+      fetch: fetchMock,
+    });
+
+    await expect(transport.archiveSession(session.id)).resolves.toBeUndefined();
+    await expect(transport.deleteSession(session.id)).resolves.toBeUndefined();
+  });
+
+  it("preserves query parameters when appending session path segments and rejects invalid session ids", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ session }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const transport = createFetchCodexSessionTransport({
+      sessionsUrl: "/api/sessions?tenant=acme",
+      fetch: fetchMock,
+    });
+
+    await transport.renameSession("sess-1", "Renamed");
+    await transport.archiveSession("sess-1");
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/sessions/sess-1?tenant=acme",
+      "/api/sessions/sess-1/archive?tenant=acme",
+    ]);
+
+    for (const badId of ["", "   ", ".", ".."]) {
+      await expect(
+        transport.deleteSession(badId),
+      ).rejects.toMatchObject<CodexTransportError>({
+        code: "codex_session_invalid_id",
+      });
+    }
+  });
+
+  it("parses ISO-8601 timestamps, normalizes empty cursor/title, validates limit, and supports AbortSignal", async () => {
+    const isoCreated = "2026-01-15T08:30:00.000Z";
+    const isoUpdated = "2026-01-15T09:00:00.000Z";
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        sessions: [
+          {
+            id: "sess-iso",
+            thread_id: "thread-iso",
+            title: "   ",
+            name: "Fallback Name",
+            preview: "",
+            created_at: isoCreated,
+            updated_at: isoUpdated,
+            archived: false,
+          },
+        ],
+        next_cursor: "  ",
+      }),
+    );
+    const transport = createFetchCodexSessionTransport({
+      sessionsUrl: "/sessions",
+      fetch: fetchMock,
+    });
+
+    const page = await transport.listSessions({ limit: 10 });
+    expect(page.nextCursor).toBeNull();
+    expect(page.sessions[0]).toMatchObject({
+      id: "sess-iso",
+      title: "Fallback Name",
+      createdAt: Date.parse(isoCreated),
+      updatedAt: Date.parse(isoUpdated),
+    });
+
+    await expect(
+      transport.listSessions({ limit: 0 }),
+    ).rejects.toMatchObject<CodexTransportError>({
+      code: "codex_session_invalid_request",
+    });
+
+    const controller = new AbortController();
+    controller.abort();
+    const abortFetch = vi.fn<typeof fetch>();
+    const abortTransport = createFetchCodexSessionTransport({
+      sessionsUrl: "/sessions",
+      fetch: abortFetch,
+    });
+
+    await expect(
+      abortTransport.listSessions({}, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(abortFetch).not.toHaveBeenCalled();
+  });
 });

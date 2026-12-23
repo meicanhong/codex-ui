@@ -1,6 +1,8 @@
-import type { RequestDeadline } from "./http-client.js";
+import { type RequestDeadline, readAbortReason } from "./http-client.js";
 import { CodexSseDecoder, type CodexSseFrame } from "./sse-parser.js";
 import { CodexTransportError } from "./types.js";
+
+const READER_CANCEL_TIMEOUT_MS = 250;
 
 export async function* readSseFrames(
   body: ReadableStream<Uint8Array>,
@@ -18,21 +20,42 @@ export async function* readSseFrames(
         break;
       }
       for (const frame of decoder.push(chunk.value)) {
+        if (deadline.signal.aborted) throw readAbortReason(deadline.signal);
         yield frame;
       }
     }
-    for (const frame of decoder.finish()) {
+    for (const frame of decoder.finish({ flushIncomplete: false })) {
+      if (deadline.signal.aborted) throw readAbortReason(deadline.signal);
       yield frame;
     }
   } finally {
     if (!reachedStreamEnd) {
-      try {
-        await reader.cancel();
-      } catch {
-        // The underlying fetch stream may already be aborted.
-      }
+      await cancelReaderSafely(reader);
     }
-    reader.releaseLock();
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore release errors so the original stream failure is not masked.
+    }
+  }
+}
+
+async function cancelReaderSafely(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+) {
+  let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
+  try {
+    const cancelPromise = reader.cancel().catch(() => {});
+    await Promise.race([
+      cancelPromise,
+      new Promise<void>((resolve) => {
+        timer = globalThis.setTimeout(resolve, READER_CANCEL_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    // The underlying fetch stream may already be aborted.
+  } finally {
+    if (timer !== undefined) globalThis.clearTimeout(timer);
   }
 }
 

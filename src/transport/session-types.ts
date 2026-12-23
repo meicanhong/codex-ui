@@ -24,11 +24,34 @@ export type CodexListSessionsRequest = {
   includeArchived?: boolean;
 };
 
+export type CodexSessionRequestOptions = {
+  signal?: AbortSignal;
+};
+
 export interface CodexSessionTransport {
-  listSessions(request?: CodexListSessionsRequest): Promise<CodexSessionPage>;
-  createSession(request?: { title?: string }): Promise<CodexSession>;
-  renameSession(sessionId: string, title: string): Promise<CodexSession>;
-  archiveSession(sessionId: string): Promise<void>;
-  unarchiveSession(sessionId: string): Promise<CodexSession>;
-  deleteSession(sessionId: string): Promise<void>;
+  listSessions(
+    request?: CodexListSessionsRequest,
+    options?: CodexSessionRequestOptions,
+  ): Promise<CodexSessionPage>;
+  createSession(
+    request?: { title?: string },
+    options?: CodexSessionRequestOptions,
+  ): Promise<CodexSession>;
+  renameSession(
+    sessionId: string,
+    title: string,
+    options?: CodexSessionRequestOptions,
+  ): Promise<CodexSession>;
+  archiveSession(
+    sessionId: string,
+    options?: CodexSessionRequestOptions,
+  ): Promise<void>;
+  unarchiveSession(
+    sessionId: string,
+    options?: CodexSessionRequestOptions,
+  ): Promise<CodexSession>;
+  deleteSession(
+    sessionId: string,
+    options?: CodexSessionRequestOptions,
+  ): Promise<void>;
 }

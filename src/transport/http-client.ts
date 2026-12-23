@@ -34,6 +34,9 @@ export async function runRequestWithTimeout<T>(
 ) {
   const deadline = createRequestDeadline(operation, timeoutMs, externalSignal);
   try {
+    if (deadline.signal.aborted) {
+      throw readAbortReason(deadline.signal);
+    }
     return await deadline.race(request(deadline.signal));
   } finally {
     deadline.dispose();
@@ -54,36 +57,39 @@ export function createRequestDeadline(
   });
   interruption.catch(() => {});
 
-  const fail = (error: Error) => {
-    if (interrupted) return;
-    interrupted = true;
-    controller.abort(error);
-    rejectInterruption(error);
-  };
-  const onExternalAbort = () => fail(readAbortReason(externalSignal));
-
-  if (externalSignal?.aborted) onExternalAbort();
-  else {
-    externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-  }
-  if (timeoutMs > 0) {
-    timer = globalThis.setTimeout(
-      () =>
-        fail(
-          new CodexTransportError(
-            "codex_request_timeout",
-            `Codex ${operation} request timed out after ${timeoutMs}ms`,
-            { operation, timeoutMs },
-          ),
-        ),
-      timeoutMs,
-    );
-  }
-
   const clearTimer = () => {
     if (timer !== undefined) globalThis.clearTimeout(timer);
     timer = undefined;
   };
+  const onExternalAbort = () => fail(readAbortReason(externalSignal));
+  const fail = (error: Error) => {
+    if (interrupted) return;
+    interrupted = true;
+    clearTimer();
+    externalSignal?.removeEventListener("abort", onExternalAbort);
+    controller.abort(error);
+    rejectInterruption(error);
+  };
+
+  if (externalSignal?.aborted) {
+    fail(readAbortReason(externalSignal));
+  } else {
+    externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+    if (timeoutMs > 0) {
+      timer = globalThis.setTimeout(
+        () =>
+          fail(
+            new CodexTransportError(
+              "codex_request_timeout",
+              `Codex ${operation} request timed out after ${timeoutMs}ms`,
+              { operation, timeoutMs },
+            ),
+          ),
+        timeoutMs,
+      );
+    }
+  }
+
   return {
     signal: controller.signal,
     race: <T>(promise: Promise<T>) => Promise.race([promise, interruption]),
@@ -156,15 +162,22 @@ export async function readJsonObject(
 }
 
 export async function responseError(response: Response, code: string) {
-  let details: unknown;
-  try {
-    details = await response.json();
-  } catch {
-    details = { status: response.status, statusText: response.statusText };
+  const rawBody = await response.text().catch(() => "");
+  let body: unknown = rawBody;
+  if (rawBody.trim() !== "") {
+    try {
+      body = JSON.parse(rawBody) as unknown;
+    } catch {
+      body = rawBody;
+    }
   }
   return new CodexTransportError(
     code,
     `Codex request failed (${response.status})`,
-    details,
+    {
+      status: response.status,
+      statusText: response.statusText,
+      body,
+    },
   );
 }

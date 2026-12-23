@@ -81,6 +81,30 @@ describe("CodexSseDecoder", () => {
       { event: "message", data: "final", id: null, retry: null },
     ]);
   });
+
+  it("drops an incomplete trailing block when flushIncomplete is false and falls back empty event to message", () => {
+    const decoder = new CodexSseDecoder();
+    const frames = decoder.push(
+      encoder.encode(
+        "event:\ndata: hello\n\nevent: app_server_event\ndata: {trun",
+      ),
+    );
+    expect(frames).toEqual([
+      { event: "message", data: "hello", id: null, retry: null },
+    ]);
+    expect(decoder.finish({ flushIncomplete: false })).toEqual([]);
+  });
+
+  it("rejects frames exceeding maxBufferBytes", () => {
+    const decoder = new CodexSseDecoder({ maxBufferBytes: 16 });
+    expect(() =>
+      decoder.push(encoder.encode("data: 0123456789abcdef0123456789")),
+    ).toThrowError(
+      expect.objectContaining<CodexTransportError>({
+        code: "codex_sse_frame_too_large",
+      }),
+    );
+  });
 });
 
 describe("parseAppServerEnvelopeFrame", () => {

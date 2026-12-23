@@ -9,29 +9,94 @@ export type CodexSseFrame = {
   retry: number | null;
 };
 
+export type CodexSseDecoderOptions = {
+  maxBufferBytes?: number;
+};
+
+export type CodexSseFinishOptions = {
+  flushIncomplete?: boolean;
+};
+
+const DEFAULT_MAX_BUFFER_BYTES = 4 * 1024 * 1024;
+
 export class CodexSseDecoder {
   private readonly decoder = new TextDecoder();
+  private readonly maxBufferBytes: number;
   private buffer = "";
+  private pendingCarriageReturn = false;
+
+  constructor(options?: CodexSseDecoderOptions) {
+    const limit = options?.maxBufferBytes ?? DEFAULT_MAX_BUFFER_BYTES;
+    if (!Number.isFinite(limit) || limit <= 0) {
+      throw new CodexTransportError(
+        "codex_sse_invalid_buffer_limit",
+        "maxBufferBytes must be a positive finite number",
+        { maxBufferBytes: limit },
+      );
+    }
+    this.maxBufferBytes = limit;
+  }
 
   push(chunk: Uint8Array): CodexSseFrame[] {
-    this.buffer += this.decoder.decode(chunk, { stream: true });
+    const decoded = this.normalizeChunk(
+      this.decoder.decode(chunk, { stream: true }),
+      false,
+    );
+    if (decoded) {
+      this.buffer += decoded;
+    }
     return this.consume(false);
   }
 
-  finish(): CodexSseFrame[] {
-    this.buffer += this.decoder.decode();
-    return this.consume(true);
+  finish(options?: CodexSseFinishOptions): CodexSseFrame[] {
+    const decoded = this.normalizeChunk(this.decoder.decode(), true);
+    if (decoded) {
+      this.buffer += decoded;
+    }
+    return this.consume(options?.flushIncomplete ?? true);
+  }
+
+  private normalizeChunk(chunk: string, flush: boolean): string {
+    let text = chunk;
+    if (this.pendingCarriageReturn) {
+      if (text === "" && !flush) return "";
+      this.pendingCarriageReturn = false;
+      if (!text.startsWith("\n")) {
+        text = `\n${text}`;
+      }
+    }
+    if (!flush && text.endsWith("\r")) {
+      this.pendingCarriageReturn = true;
+      text = text.slice(0, -1);
+    }
+    return text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
   }
 
   private consume(flush: boolean): CodexSseFrame[] {
-    const pendingCarriageReturn =
-      !flush && this.buffer.endsWith("\r") ? "\r" : "";
-    if (pendingCarriageReturn) this.buffer = this.buffer.slice(0, -1);
-    this.buffer = this.buffer.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
     const blocks = this.buffer.split("\n\n");
     const trailingBlock = blocks.pop() ?? "";
-    this.buffer = flush ? "" : trailingBlock + pendingCarriageReturn;
+    this.buffer = flush ? "" : trailingBlock;
     if (flush && trailingBlock) blocks.push(trailingBlock);
+    if (!flush && this.buffer.length > this.maxBufferBytes) {
+      this.buffer = "";
+      this.pendingCarriageReturn = false;
+      throw new CodexTransportError(
+        "codex_sse_frame_too_large",
+        `Codex SSE frame exceeded maximum buffer size of ${this.maxBufferBytes} bytes`,
+        { maxBufferBytes: this.maxBufferBytes },
+      );
+    }
+    for (const block of blocks) {
+      if (block.length > this.maxBufferBytes) {
+        this.buffer = "";
+        this.pendingCarriageReturn = false;
+        throw new CodexTransportError(
+          "codex_sse_frame_too_large",
+          `Codex SSE frame exceeded maximum buffer size of ${this.maxBufferBytes} bytes`,
+          { maxBufferBytes: this.maxBufferBytes },
+        );
+      }
+    }
     return blocks.flatMap(parseSseBlock);
   }
 }
@@ -131,7 +196,7 @@ function parseSseBlock(block: string): CodexSseFrame[] {
     const field = separator === -1 ? line : line.slice(0, separator);
     const rawValue = separator === -1 ? "" : line.slice(separator + 1);
     const value = rawValue.startsWith(" ") ? rawValue.slice(1) : rawValue;
-    if (field === "event") event = value;
+    if (field === "event") event = value || "message";
     else if (field === "data") data.push(value);
     else if (field === "id") id = value;
     else if (field === "retry" && /^\d+$/.test(value)) retry = Number(value);

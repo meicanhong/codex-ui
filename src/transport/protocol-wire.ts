@@ -5,6 +5,7 @@ import type {
   CodexJsonValue,
   CodexModelOption,
   CodexSkillOption,
+  CodexUserInput,
 } from "../core/index.js";
 import {
   asObject,
@@ -83,14 +84,60 @@ export function defaultSerializeStartTurn(
 export function defaultSerializeSteerTurn(
   request: CodexSteerTurnRequest,
 ): CodexJsonObject {
+  const clientUserMessageId =
+    typeof request.clientUserMessageId === "string" &&
+    request.clientUserMessageId.trim() !== ""
+      ? request.clientUserMessageId
+      : undefined;
   return {
     thread_id: request.threadId,
     expected_turn_id: request.expectedTurnId,
-    input: request.input as unknown as CodexJsonValue[],
-    ...(request.clientUserMessageId !== undefined
-      ? { client_user_message_id: request.clientUserMessageId }
+    input: request.input.map(serializeUserInput),
+    ...(clientUserMessageId !== undefined
+      ? { client_user_message_id: clientUserMessageId }
       : {}),
   };
+}
+
+function serializeUserInput(input: CodexUserInput): CodexJsonObject {
+  switch (input.type) {
+    case "text":
+      return {
+        type: "text",
+        text: input.text,
+        text_elements: input.text_elements.map((element) => ({
+          byteRange: {
+            start: element.byteRange.start,
+            end: element.byteRange.end,
+          },
+          placeholder: element.placeholder,
+        })),
+      };
+    case "image":
+      return {
+        type: "image",
+        url: input.url,
+        ...(input.detail !== undefined ? { detail: input.detail } : {}),
+      };
+    case "localImage":
+      return {
+        type: "localImage",
+        path: input.path,
+        ...(input.detail !== undefined ? { detail: input.detail } : {}),
+      };
+    case "skill":
+      return {
+        type: "skill",
+        name: input.name,
+        path: input.path,
+      };
+    case "mention":
+      return {
+        type: "mention",
+        name: input.name,
+        path: input.path,
+      };
+  }
 }
 
 export function defaultSerializeApprovalDecision(
@@ -172,11 +219,11 @@ export function parseDefaultModels(value: CodexJsonObject): CodexModelOption[] {
   const models: CodexModelOption[] = [];
   for (const entry of rawModels) {
     const model = asObject(entry);
-    const id = model ? readObjectString(model, "id", "model") : null;
-    const modelName = model ? readObjectString(model, "model", "id") : null;
+    const id = model ? readNonEmptyString(model, "id", "model") : null;
+    const modelName = model ? readNonEmptyString(model, "model", "id") : null;
     if (!model || !id || !modelName) continue;
     const displayName =
-      readObjectString(model, "displayName", "display_name") ?? modelName;
+      readNonEmptyString(model, "displayName", "display_name") ?? modelName;
     const description = readObjectString(model, "description") ?? "";
     const hidden = readObjectBoolean(model, "hidden");
     const isDefault = readObjectBoolean(model, "isDefault", "is_default");
@@ -235,7 +282,10 @@ export function parseDefaultSkills(value: CodexJsonObject): CodexSkillOption[] {
   for (const entry of rawSkills) {
     const entryObj = asObject(entry);
     if (!entryObj) continue;
-    if (Array.isArray(entryObj.skills)) {
+    const hasOwnIdentity =
+      readNonEmptyString(entryObj, "name") !== null ||
+      readNonEmptyString(entryObj, "path") !== null;
+    if (!hasOwnIdentity && Array.isArray(entryObj.skills)) {
       for (const nested of entryObj.skills) {
         const nestedObj = asObject(nested);
         if (nestedObj) flattened.push(nestedObj);
@@ -245,71 +295,119 @@ export function parseDefaultSkills(value: CodexJsonObject): CodexSkillOption[] {
     flattened.push(entryObj);
   }
 
-  const seenPaths = new Set<string>();
-  const skills: CodexSkillOption[] = [];
+  const byPath = new Map<string, CodexSkillOption>();
   for (const skill of flattened) {
-    const name = readObjectString(skill, "name");
-    const path = readObjectString(skill, "path");
+    const name = readNonEmptyString(skill, "name");
+    const path = readNonEmptyString(skill, "path");
     if (!name || !path) continue;
     const enabled = readObjectBoolean(skill, "enabled");
-    if (enabled === false) continue;
-    if (seenPaths.has(path)) continue;
-    seenPaths.add(path);
 
     const skillInterface = asObject(skill.interface);
     const displayName =
       (skillInterface
-        ? readObjectString(skillInterface, "displayName", "display_name")
-        : null) ?? readObjectString(skill, "displayName", "display_name");
+        ? readNonEmptyString(skillInterface, "displayName", "display_name")
+        : null) ?? readNonEmptyString(skill, "displayName", "display_name");
     const shortDescription =
       (skillInterface
-        ? readObjectString(
+        ? readNonEmptyString(
             skillInterface,
             "shortDescription",
             "short_description",
           )
         : null) ??
-      readObjectString(skill, "shortDescription", "short_description");
+      readNonEmptyString(skill, "shortDescription", "short_description");
     const defaultPrompt =
       (skillInterface
-        ? readObjectString(skillInterface, "defaultPrompt", "default_prompt")
-        : null) ?? readObjectString(skill, "defaultPrompt", "default_prompt");
+        ? readNonEmptyString(skillInterface, "defaultPrompt", "default_prompt")
+        : null) ?? readNonEmptyString(skill, "defaultPrompt", "default_prompt");
     const description = readObjectString(skill, "description") ?? "";
-    const scope = readObjectString(skill, "scope");
-    const pluginId = readObjectString(skill, "pluginId", "plugin_id");
-    skills.push({
-      name,
-      description,
-      path,
-      ...(displayName !== null ? { displayName } : {}),
-      ...(scope !== null ? { scope } : {}),
-      ...(enabled !== null ? { enabled } : {}),
-      ...(shortDescription !== null ? { shortDescription } : {}),
-      ...(defaultPrompt !== null ? { defaultPrompt } : {}),
-      ...(pluginId !== null ? { pluginId } : {}),
-      raw: skill,
-    });
+    const scope = readNonEmptyString(skill, "scope");
+    const pluginId = readNonEmptyString(skill, "pluginId", "plugin_id");
+    const existing = byPath.get(path);
+    const merged: CodexSkillOption = existing
+      ? {
+          ...existing,
+          name: existing.name || name,
+          description: existing.description || description,
+          ...(existing.displayName !== undefined
+            ? { displayName: existing.displayName }
+            : displayName !== null
+              ? { displayName }
+              : {}),
+          ...(existing.scope !== undefined
+            ? { scope: existing.scope }
+            : scope !== null
+              ? { scope }
+              : {}),
+          ...(enabled !== null
+            ? { enabled }
+            : existing.enabled !== undefined
+              ? { enabled: existing.enabled }
+              : {}),
+          ...(existing.shortDescription !== undefined
+            ? { shortDescription: existing.shortDescription }
+            : shortDescription !== null
+              ? { shortDescription }
+              : {}),
+          ...(existing.defaultPrompt !== undefined
+            ? { defaultPrompt: existing.defaultPrompt }
+            : defaultPrompt !== null
+              ? { defaultPrompt }
+              : {}),
+          ...(existing.pluginId !== undefined
+            ? { pluginId: existing.pluginId }
+            : pluginId !== null
+              ? { pluginId }
+              : {}),
+          raw: skill,
+        }
+      : {
+          name,
+          description,
+          path,
+          ...(displayName !== null ? { displayName } : {}),
+          ...(scope !== null ? { scope } : {}),
+          ...(enabled !== null ? { enabled } : {}),
+          ...(shortDescription !== null ? { shortDescription } : {}),
+          ...(defaultPrompt !== null ? { defaultPrompt } : {}),
+          ...(pluginId !== null ? { pluginId } : {}),
+          raw: skill,
+        };
+    byPath.set(path, merged);
   }
-  return skills;
+  return Array.from(byPath.values()).filter((skill) => skill.enabled !== false);
 }
 
 export function readFrameSequence(id: string | null, fallback: number) {
   if (id === null) return fallback;
-  const value = Number(id);
-  return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+  const trimmed = id.trim();
+  if (trimmed === "") return fallback;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value >= 0
+    ? Math.max(fallback, value)
+    : fallback;
 }
 
 export function isReconnectableBackgroundError(value: unknown) {
   if (!(value instanceof CodexTransportError)) return true;
-  return (
-    value.code === "codex_turn_subscription_unavailable" ||
+  if (
     value.code === "codex_stream_idle_timeout" ||
     value.code === "codex_request_timeout"
-  );
+  ) {
+    return true;
+  }
+  if (value.code === "codex_turn_subscription_unavailable") {
+    const details = asObject(value.details);
+    const status = details ? readObjectNumber(details, "status") : null;
+    if (status === null) return true;
+    return status === 408 || status === 429 || status >= 500;
+  }
+  return false;
 }
 
 export async function waitForReconnect(delayMs: number, signal?: AbortSignal) {
   if (signal?.aborted) throw readAbortReason(signal);
+  if (delayMs <= 0) return;
   await new Promise<void>((resolve, reject) => {
     const timer = globalThis.setTimeout(done, delayMs);
     const onAbort = () => {
@@ -323,6 +421,17 @@ export async function waitForReconnect(delayMs: number, signal?: AbortSignal) {
     }
     signal?.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+function readNonEmptyString(
+  object: CodexJsonObject,
+  ...keys: string[]
+): string | null {
+  for (const key of keys) {
+    const value = readObjectString(object, key);
+    if (value !== null && value.trim() !== "") return value.trim();
+  }
+  return null;
 }
 
 function isBackgroundTurnStatus(

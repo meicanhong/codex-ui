@@ -230,9 +230,17 @@ export function createFetchSseCodexTransport(
         throw new CodexTransportUnsupportedError("backgroundTurns");
       }
       let afterSequence = turnRequest.afterSequence ?? 0;
+      let lastYieldedSequence = afterSequence > 0 ? afterSequence : -1;
       let attempts = 0;
+      let totalAttempts = 0;
+      const maxTotalAttempts =
+        backgroundReconnectAttempts === 0
+          ? 0
+          : Math.max(backgroundReconnectAttempts * 3, 20);
+      let lastError: unknown;
+      let serverRetryMs: number | null = null;
       while (true) {
-        let progressed = false;
+        const previousAfterSequence = afterSequence;
         try {
           const url = resolveBackgroundEventsUrl(
             options.backgroundTurns.eventsUrl,
@@ -247,28 +255,70 @@ export function createFetchSseCodexTransport(
           );
           try {
             const response = await deadline.race(
-              request(url, {
-                headers: await resolveHeaders(options.headers),
-                signal: deadline.signal,
-              }),
+              (async () => {
+                const headers = new Headers(
+                  await resolveHeaders(options.headers),
+                );
+                if (afterSequence > 0) {
+                  headers.set("Last-Event-ID", String(afterSequence));
+                }
+                const value = await request(url, {
+                  headers,
+                  signal: deadline.signal,
+                });
+                if (!value.ok || !value.body) {
+                  throw await responseError(
+                    value,
+                    "codex_turn_subscription_unavailable",
+                  );
+                }
+                return value;
+              })(),
             );
-            if (!response.ok || !response.body) {
-              throw await responseError(
-                response,
+            deadline.clearTimer();
+            const body = response.body;
+            if (!body) {
+              throw new CodexTransportError(
                 "codex_turn_subscription_unavailable",
+                "Codex background turn response did not include an SSE body",
               );
             }
-            deadline.clearTimer();
             for await (const frame of readSseFrames(
-              response.body,
+              body,
               deadline,
               streamIdleTimeoutMs,
             )) {
-              afterSequence = readFrameSequence(frame.id, afterSequence);
-              progressed = true;
-              if (frame.event === "completed") return;
+              if (frame.retry !== null) {
+                serverRetryMs = frame.retry;
+              }
+              const frameSeq = readFrameSequence(frame.id, afterSequence);
+              if (frame.event === "completed") {
+                afterSequence = frameSeq;
+                return;
+              }
               const envelope = parseTurnFrame(frame);
-              if (envelope) yield envelope;
+              if (!envelope) {
+                afterSequence = frameSeq;
+                continue;
+              }
+              const envelopeSeq =
+                Number.isSafeInteger(envelope.sequence) &&
+                envelope.sequence >= 0
+                  ? envelope.sequence
+                  : null;
+              afterSequence =
+                frameSeq > afterSequence
+                  ? frameSeq
+                  : envelopeSeq !== null
+                    ? Math.max(afterSequence, envelopeSeq)
+                    : afterSequence;
+              if (envelope.sequence <= lastYieldedSequence) {
+                if (envelope.method === "turn/completed") return;
+                continue;
+              }
+              lastYieldedSequence = envelope.sequence;
+              yield envelope;
+              if (envelope.method === "turn/completed") return;
             }
           } finally {
             deadline.dispose();
@@ -278,19 +328,32 @@ export function createFetchSseCodexTransport(
             throw readAbortReason(requestOptions.signal);
           }
           if (!isReconnectableBackgroundError(value)) throw value;
+          lastError = value;
         }
+        const progressed = afterSequence > previousAfterSequence;
         attempts = progressed ? 0 : attempts + 1;
-        if (attempts > backgroundReconnectAttempts) {
+        totalAttempts += 1;
+        if (
+          attempts > backgroundReconnectAttempts ||
+          totalAttempts > maxTotalAttempts
+        ) {
           throw new CodexTransportError(
             "codex_turn_subscription_unavailable",
             "Codex background turn subscription could not be restored",
-            { attempts, turnId: turnRequest.turnId },
+            {
+              attempts,
+              totalAttempts,
+              turnId: turnRequest.turnId,
+              ...(lastError !== undefined ? { lastError } : {}),
+            },
           );
         }
-        await waitForReconnect(
+        const delayMs = computeReconnectDelayMs(
           backgroundReconnectDelayMs,
-          requestOptions?.signal,
+          attempts,
+          serverRetryMs,
         );
+        await waitForReconnect(delayMs, requestOptions?.signal);
       }
     },
     async interruptBackgroundTurn({ conversationId, turnId }) {
@@ -561,6 +624,25 @@ export function createFetchSseCodexTransport(
       );
     },
   };
+}
+
+const MAX_BACKGROUND_RECONNECT_DELAY_MS = 30_000;
+
+function computeReconnectDelayMs(
+  baseDelayMs: number,
+  attempts: number,
+  serverRetryMs: number | null,
+) {
+  if (baseDelayMs === 0) return 0;
+  const seed =
+    serverRetryMs !== null ? Math.max(baseDelayMs, serverRetryMs) : baseDelayMs;
+  const exponent = Math.max(0, attempts - 1);
+  const capped = Math.min(
+    seed * 2 ** exponent,
+    MAX_BACKGROUND_RECONNECT_DELAY_MS,
+  );
+  const jitter = Math.floor(capped * 0.2 * Math.random());
+  return capped + jitter;
 }
 
 function normalizeAttemptCount(value: number | undefined, fallback: number) {
