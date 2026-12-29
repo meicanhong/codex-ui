@@ -297,11 +297,19 @@ export function SkillIcon() {
       fill="none"
       viewBox="0 0 24 24"
     >
+      <rect
+        height="16"
+        rx="3"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        width="18"
+        x="3"
+        y="4"
+      />
       <path
-        d="M13 3 4.5 14h6.5l-1 7L19.5 10H13V3Z"
+        d="M14.25 8.25 9.75 15.75"
         stroke="currentColor"
         strokeLinecap="round"
-        strokeLinejoin="round"
         strokeWidth="1.75"
       />
     </svg>
