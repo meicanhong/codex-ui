@@ -96,6 +96,8 @@ export type CodexUiLabels = {
   openPreview?: string;
   selectSkills?: string;
   skillsMenuTitle?: string;
+  searchSkillsPlaceholder?: string;
+  skillsKeyboardHint?: string;
   noMatchingSkills?: string;
   removeSkill?: (name: string) => string;
   toolActions?: CodexToolActionLabels;
@@ -172,6 +174,8 @@ export const defaultCodexUiLabels: CodexUiLabels = {
   openPreview: "View full image",
   selectSkills: "Select skills",
   skillsMenuTitle: "Skills",
+  searchSkillsPlaceholder: "Search skills...",
+  skillsKeyboardHint: "↑↓ Navigate · Enter Select · Esc Close",
   noMatchingSkills: "No matching skills",
   removeSkill: (name) => `Remove $${name}`,
 };
@@ -287,6 +291,8 @@ export const zhCNCodexLabels: {
     openPreview: "查看大图",
     selectSkills: "选择技能",
     skillsMenuTitle: "可用技能",
+    searchSkillsPlaceholder: "搜索技能...",
+    skillsKeyboardHint: "↑↓ 切换 · Enter 选择 · Esc 关闭",
     noMatchingSkills: "没有匹配的技能",
     removeSkill: (name) => `移除 $${name}`,
     toolActions: {

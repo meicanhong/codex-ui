@@ -14,7 +14,13 @@ import type { CodexSkillInput } from "../../../transport/index.js";
 import { useCodexThreadActions } from "../../context/thread-context.js";
 import { useCodexUiConfig } from "../../context/ui-config-context.js";
 import { type CodexUiLabels, joinClassNames } from "../../presentation.js";
-import { ArrowIcon, CloseIcon, ImageIcon, SkillIcon } from "../icons/Icons.js";
+import {
+  ArrowIcon,
+  CheckIcon,
+  CloseIcon,
+  ImageIcon,
+  SkillIcon,
+} from "../icons/Icons.js";
 import {
   DEFAULT_MAX_IMAGE_BYTES,
   DEFAULT_MAX_IMAGES,
@@ -22,12 +28,46 @@ import {
 } from "./useImageAttachments.js";
 
 const SKILL_TRIGGER_PATTERN = /(?:^|\s)((?:\/[^\s/]*|\$(?![0-9])[^\s]*))$/;
-const MAX_VISIBLE_SKILLS = 12;
+const MAX_VISIBLE_SKILLS = 50;
+const MAX_RECENT_SKILLS = 5;
+const RECENT_SKILLS_STORAGE_KEY = "codex-ui:recent-skills";
 const MAX_TEXTAREA_HEIGHT = 160;
 const SUPPORTS_FIELD_SIZING =
   typeof CSS !== "undefined" &&
   typeof CSS.supports === "function" &&
   CSS.supports("field-sizing", "content");
+
+function readRecentSkillPaths(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_SKILLS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordRecentSkillPath(path: string): string[] {
+  const next = [
+    path,
+    ...readRecentSkillPaths().filter((item) => item !== path),
+  ].slice(0, MAX_RECENT_SKILLS);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(
+        RECENT_SKILLS_STORAGE_KEY,
+        JSON.stringify(next),
+      );
+    } catch {
+      // Ignore storage quota or privacy restrictions
+    }
+  }
+  return next;
+}
 
 function isComposingEvent(event: KeyboardEvent<HTMLElement>) {
   return event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
@@ -65,10 +105,15 @@ export function CodexComposer({
   const [cursorPosition, setCursorPosition] = useState(0);
   const [selectedSkills, setSelectedSkills] = useState<CodexSkillInput[]>([]);
   const [manualMenuOpen, setManualMenuOpen] = useState(false);
+  const [skillSearch, setSkillSearch] = useState("");
+  const [recentSkillPaths, setRecentSkillPaths] = useState<string[]>(() =>
+    readRecentSkillPaths(),
+  );
   const [dismissedTrigger, setDismissedTrigger] = useState<string | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const formRef = useRef<HTMLFormElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const skillSearchInputRef = useRef<HTMLInputElement | null>(null);
   const skillMenuListRef = useRef<HTMLDivElement | null>(null);
 
   const imageInputEnabled = capabilities.imageInput === true;
@@ -99,7 +144,9 @@ export function CodexComposer({
 
   const filteredSkills = useMemo(() => {
     if (!isSkillMenuOpen) return [];
-    const query = isTriggerActive ? triggerQuery.trim().toLowerCase() : "";
+    const query = (isTriggerActive ? triggerQuery : skillSearch)
+      .trim()
+      .toLowerCase();
     const matches = query
       ? availableSkills.filter((skill) => {
           const haystacks = [
@@ -111,8 +158,27 @@ export function CodexComposer({
           return haystacks.some((value) => value.toLowerCase().includes(query));
         })
       : availableSkills;
+    if (!query && recentSkillPaths.length > 0) {
+      const rank = new Map(recentSkillPaths.map((p, idx) => [p, idx]));
+      const sorted = [...matches].sort((a, b) => {
+        const ra = rank.get(a.path);
+        const rb = rank.get(b.path);
+        if (ra !== undefined && rb !== undefined) return ra - rb;
+        if (ra !== undefined) return -1;
+        if (rb !== undefined) return 1;
+        return 0;
+      });
+      return sorted.slice(0, MAX_VISIBLE_SKILLS);
+    }
     return matches.slice(0, MAX_VISIBLE_SKILLS);
-  }, [availableSkills, isSkillMenuOpen, isTriggerActive, triggerQuery]);
+  }, [
+    availableSkills,
+    isSkillMenuOpen,
+    isTriggerActive,
+    recentSkillPaths,
+    skillSearch,
+    triggerQuery,
+  ]);
 
   const activeIndex =
     filteredSkills.length > 0
@@ -126,10 +192,17 @@ export function CodexComposer({
 
   const closeSkillMenu = useCallback(() => {
     setManualMenuOpen(false);
+    setSkillSearch("");
     if (triggerToken !== null) {
       setDismissedTrigger(textBeforeCursor);
     }
   }, [textBeforeCursor, triggerToken]);
+
+  useEffect(() => {
+    if (manualMenuOpen && !isTriggerActive) {
+      skillSearchInputRef.current?.focus();
+    }
+  }, [isTriggerActive, manualMenuOpen]);
 
   useEffect(() => {
     if (!isSkillMenuOpen) return;
@@ -196,6 +269,8 @@ export function CodexComposer({
   const canSubmit = hasContent && !inputDisabled;
 
   const selectSkill = (skill: CodexSkillOption) => {
+    setRecentSkillPaths(recordRecentSkillPath(skill.path));
+    setSkillSearch("");
     setSelectedSkills((current) =>
       current.some((item) => item.path === skill.path)
         ? current
@@ -351,7 +426,60 @@ export function CodexComposer({
           role="listbox"
         >
           <div className="codex-ui-skill-menu-header">
-            {labels.skillsMenuTitle ?? "Skills"}
+            {manualMenuOpen && !isTriggerActive ? (
+              <input
+                aria-label={labels.searchSkillsPlaceholder ?? "Search skills"}
+                className="codex-ui-skill-search"
+                onChange={(event) => {
+                  setSkillSearch(event.target.value);
+                  setHighlightedIndex(0);
+                }}
+                onKeyDown={(event) => {
+                  if (isComposingEvent(event)) return;
+                  if (event.key === "ArrowDown" && filteredSkills.length > 0) {
+                    event.preventDefault();
+                    setHighlightedIndex(
+                      (current) => (current + 1) % filteredSkills.length,
+                    );
+                    return;
+                  }
+                  if (event.key === "ArrowUp" && filteredSkills.length > 0) {
+                    event.preventDefault();
+                    setHighlightedIndex(
+                      (current) =>
+                        (current - 1 + filteredSkills.length) %
+                        filteredSkills.length,
+                    );
+                    return;
+                  }
+                  if (event.key === "Enter" && filteredSkills.length > 0) {
+                    event.preventDefault();
+                    const picked = filteredSkills[activeIndex];
+                    if (picked) selectSkill(picked);
+                    return;
+                  }
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    closeSkillMenu();
+                    textareaRef.current?.focus();
+                  }
+                }}
+                placeholder={
+                  labels.searchSkillsPlaceholder ?? "Search skills..."
+                }
+                ref={skillSearchInputRef}
+                type="search"
+                value={skillSearch}
+              />
+            ) : (
+              <span className="codex-ui-skill-menu-title">
+                {labels.skillsMenuTitle ?? "Skills"}
+              </span>
+            )}
+            <span className="codex-ui-skill-menu-count">
+              {filteredSkills.length}
+            </span>
           </div>
           {filteredSkills.length > 0 ? (
             <div className="codex-ui-skill-menu-list" ref={skillMenuListRef}>
@@ -359,6 +487,9 @@ export function CodexComposer({
                 const isActive = index === activeIndex;
                 const isSelected = selectedSkillPaths.has(skill.path);
                 const title = skill.displayName ?? skill.name;
+                const showSlug =
+                  title.trim().toLowerCase() !==
+                  skill.name.trim().toLowerCase();
                 const summary = skill.shortDescription ?? skill.description;
                 return (
                   <button
@@ -379,9 +510,18 @@ export function CodexComposer({
                       <span className="codex-ui-skill-option-title">
                         {title}
                       </span>
-                      <code className="codex-ui-skill-option-tag">
-                        ${skill.name}
-                      </code>
+                      <span className="codex-ui-skill-option-meta">
+                        {showSlug ? (
+                          <code className="codex-ui-skill-option-tag">
+                            ${skill.name}
+                          </code>
+                        ) : null}
+                        {isSelected ? (
+                          <span className="codex-ui-skill-option-check">
+                            <CheckIcon />
+                          </span>
+                        ) : null}
+                      </span>
                     </span>
                     {summary ? (
                       <span className="codex-ui-skill-option-desc">
@@ -397,6 +537,10 @@ export function CodexComposer({
               {labels.noMatchingSkills ?? "No matching skills"}
             </div>
           )}
+          <div className="codex-ui-skill-menu-footer">
+            {labels.skillsKeyboardHint ??
+              "↑↓ Navigate · Enter Select · Esc Close"}
+          </div>
         </div>
       ) : null}
       {isDragging ? (
