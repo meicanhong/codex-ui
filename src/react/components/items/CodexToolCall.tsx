@@ -18,11 +18,13 @@ export type CodexToolCallProps = {
   renderImage?: (source: string, alt: string) => ReactNode;
   getToolPresentation?: (item: CodexItemState) => CodexToolPresentation | null;
   hideGeneratedImage?: boolean;
+  hideIcon?: boolean;
 };
 
 export function CodexToolCall({
   getToolPresentation: getToolPresentationOverride,
   hideGeneratedImage = false,
+  hideIcon = false,
   itemState,
   labels: labelOverrides,
   renderImage: renderImageOverride,
@@ -50,7 +52,7 @@ export function CodexToolCall({
       data-failed={itemError ? "true" : undefined}
       data-lifecycle={itemState.lifecycle}
     >
-      {itemState.lifecycle === "started" ? (
+      {hideIcon ? null : itemState.lifecycle === "started" ? (
         <Spinner />
       ) : (
         <ToolIcon isMcpToolCall={isMcpToolCall} />

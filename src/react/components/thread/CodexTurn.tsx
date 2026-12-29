@@ -31,6 +31,7 @@ import {
   ReasoningIcon,
   RetryIcon,
   Spinner,
+  ToolIcon,
 } from "../icons/Icons.js";
 import { CodexAgentMessage } from "../items/CodexAgentMessage.js";
 import { CodexReasoning } from "../items/CodexReasoning.js";
@@ -368,6 +369,11 @@ function CodexTurnInner({
               ) : null}
               {process.map((entry) => {
                 const stepState = getStepNodeState(entry);
+                const isToolStep =
+                  entry.item.type !== "agentMessage" &&
+                  entry.item.type !== "hookPrompt" &&
+                  entry.item.type !== "reasoning" &&
+                  entry.item.type !== "plan";
                 return (
                   <div
                     className="codex-ui-timeline-step"
@@ -379,6 +385,10 @@ function CodexTurnInner({
                         <Spinner />
                       ) : stepState === "failed" ? (
                         <span className="codex-ui-timeline-error-dot" />
+                      ) : isToolStep ? (
+                        <ToolIcon
+                          isMcpToolCall={entry.item.type === "mcpToolCall"}
+                        />
                       ) : (
                         <CheckIcon />
                       )}
@@ -589,5 +599,5 @@ function CodexProcessItem({
     ) : null;
   }
 
-  return <CodexToolCall hideGeneratedImage itemState={itemState} />;
+  return <CodexToolCall hideGeneratedImage hideIcon itemState={itemState} />;
 }

@@ -178,7 +178,7 @@ export function formatMessageTimestamp(
 }
 
 export function formatStepDuration(durationMs: number) {
-  if (!Number.isFinite(durationMs) || durationMs < 0) return "";
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return "";
   if (durationMs < 1000) return `${Math.round(durationMs)}ms`;
   if (durationMs < 60_000) {
     const seconds = durationMs / 1000;

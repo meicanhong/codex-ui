@@ -500,6 +500,10 @@
   margin-bottom: 8px;
 }
 
+.codex-ui-process[open] {
+  margin-bottom: 12px;
+}
+
 .codex-ui-process > summary {
   display: inline-flex;
   max-width: 100%;
@@ -633,8 +637,9 @@
 }
 
 .codex-ui-process-items .codex-ui-commentary {
-  font-size: 12.5px;
-  line-height: 1.55;
+  color: color-mix(in srgb, var(--codex-ui-text) 72%, var(--codex-ui-muted));
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .codex-ui-hook-prompt {
@@ -1456,7 +1461,9 @@
 }
 
 .codex-ui-chat-footer {
-  padding: 6px 14px 14px;
+  border-top: 1px solid
+    color-mix(in srgb, var(--codex-ui-border) 60%, transparent);
+  padding: 8px 14px 14px;
   background: var(--codex-ui-bg);
 }
 
