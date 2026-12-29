@@ -530,9 +530,16 @@ function getActiveProcessLabel(
   for (let i = process.length - 1; i >= 0; i -= 1) {
     const entry = process[i];
     if (!entry) continue;
-    if (entry.item.type !== "agentMessage") break;
-    const summary = summarizeCommentaryLine(entry.item.text);
-    if (summary) return summary;
+    if (entry.item.type === "agentMessage") {
+      const summary = summarizeCommentaryLine(entry.item.text);
+      if (summary) return summary;
+      continue;
+    }
+    const presentation =
+      config.getToolPresentation === defaultToolPresentation
+        ? defaultToolPresentation(entry, config.labels)
+        : config.getToolPresentation(entry);
+    if (presentation?.label) return presentation.label;
   }
   return null;
 }
