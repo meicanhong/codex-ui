@@ -59,6 +59,39 @@ export type CodexTurnProps = {
 
 const EMPTY_APPROVALS: CodexApprovalState[] = [];
 
+const DEFAULT_HIDDEN_PROCESS_TYPES = new Set([
+  "reasoning",
+  "hookPrompt",
+  "contextCompaction",
+  "sleep",
+  "enteredReviewMode",
+  "exitedReviewMode",
+]);
+
+function isDefaultHiddenProcessItem(item: CodexItemState["item"]): boolean {
+  return DEFAULT_HIDDEN_PROCESS_TYPES.has(item.type);
+}
+
+function summarizeCommentaryLine(text: string, maxLength = 28): string | null {
+  const firstLine = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/^[#>*\-\s]+/, "").trim())
+    .find(Boolean);
+  if (!firstLine) return null;
+  const plain = firstLine
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!plain) return null;
+  const firstSentence = plain.split(/[。！？!?；;]/)[0]?.trim() || plain;
+  return firstSentence.length > maxLength
+    ? `${firstSentence.slice(0, maxLength - 1)}…`
+    : firstSentence;
+}
+
 export const CodexTurn = memo(function CodexTurn({
   approvals = EMPTY_APPROVALS,
   getToolPresentation,
@@ -116,9 +149,7 @@ function CodexTurnInner({
   const config = useCodexUiConfig();
   const threadActions = useOptionalCodexThreadActions();
   const [copied, setCopied] = useState(false);
-  const [processOpen, setProcessOpen] = useState(
-    () => turn.status === "inProgress",
-  );
+  const [processOpen, setProcessOpen] = useState(false);
   const prevStatusRef = useRef(turn.status);
   const mountedRef = useRef(true);
   const copyTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(
@@ -162,7 +193,7 @@ function CodexTurnInner({
       if (entry.item.phase !== "commentary") {
         lastFinalCandidateIndex = i;
       }
-    } else if (entry.item.type !== "hookPrompt" || config.renderItem) {
+    } else if (!isDefaultHiddenProcessItem(entry.item) || config.renderItem) {
       lastProcessIndex = i;
     }
   }
@@ -184,7 +215,7 @@ function CodexTurnInner({
     ) {
       finals.push(entry);
     } else {
-      if (entry.item.type === "hookPrompt" && !config.renderItem) {
+      if (isDefaultHiddenProcessItem(entry.item) && !config.renderItem) {
         continue;
       }
       process.push(entry);
@@ -462,6 +493,12 @@ function getActiveProcessLabel(
         ? defaultToolPresentation(entry, config.labels)
         : config.getToolPresentation(entry);
     if (presentation?.label) return presentation.label;
+  }
+  for (let i = process.length - 1; i >= 0; i -= 1) {
+    const entry = process[i];
+    if (!entry || entry.item.type !== "agentMessage") continue;
+    const summary = summarizeCommentaryLine(entry.item.text);
+    if (summary) return summary;
   }
   return null;
 }

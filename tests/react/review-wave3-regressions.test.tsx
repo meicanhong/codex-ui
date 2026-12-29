@@ -360,14 +360,15 @@ describe("Batch 3 React regressions", () => {
     const details = container.querySelector(
       "details.codex-ui-process",
     ) as HTMLDetailsElement;
-    expect(details.open).toBe(true);
-
-    // User manually collapses process panel
-    details.open = false;
-    fireEvent(details, new Event("toggle"));
+    // Scheme A: collapsed by default while inProgress
     expect(details.open).toBe(false);
 
-    // Streaming chunk arrives while turn is still inProgress
+    // User manually opens process panel
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    expect(details.open).toBe(true);
+
+    // Streaming chunk arrives while turn is still inProgress — user toggle state is preserved
     const nextState = reduceCodexEvent(
       state,
       envelope(3, "item/agentMessage/delta", {
@@ -387,7 +388,7 @@ describe("Batch 3 React regressions", () => {
           "details.codex-ui-process",
         ) as HTMLDetailsElement
       ).open,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("does not trigger extra listSessions refresh when switching away from a running background session", async () => {

@@ -161,7 +161,7 @@ describe("CodexThreadView", () => {
 
     const html = renderToStaticMarkup(<CodexThreadView state={state} />);
     expect(html).toContain("第一行\n第二行");
-    expect(html).toContain("Checking the schema");
+    expect(html).not.toContain("Checking the schema");
     expect(html).not.toContain("Hook 内容");
     expect(html).toContain("Used StarRocks");
     expect(html).toContain("codex-ui-tool-heading is-inline");
@@ -223,7 +223,6 @@ describe("CodexThreadView", () => {
       "@customer",
       "Commentary message",
       "Plan item text",
-      "Reasoning summary",
       "Ran a command",
       "Edited files",
       "add.ts",
@@ -233,15 +232,16 @@ describe("CodexThreadView", () => {
       "Updated a sub-agent",
       "Searched the web",
       "Viewed an image",
-      "Waited 2s",
       "Generated an image",
-      "Entered review mode",
-      "Exited review mode",
-      "Compacted context",
     ];
     for (const content of visibleContent) expect(html).toContain(content);
+    expect(html).not.toContain("Reasoning summary");
     expect(html).not.toContain("private reasoning");
     expect(html).not.toContain("Hook prompt text");
+    expect(html).not.toContain("Waited 2s");
+    expect(html).not.toContain("Entered review mode");
+    expect(html).not.toContain("Exited review mode");
+    expect(html).not.toContain("Compacted context");
     expect(html).not.toContain("codex-ui-tool-details");
   });
 
@@ -414,5 +414,8 @@ describe("CodexThreadView", () => {
 
     expect(processHtml).toContain("接下来我核对最近的全渠道成交和企微互动。");
     expect(finalHtml).not.toContain("接下来我核对最近的全渠道成交和企微互动。");
+    // Scheme A: collapsed by default even while inProgress, and live pill summarizes latest commentary
+    expect(processHtml).not.toContain('<details class="codex-ui-process" open');
+    expect(processHtml).toContain("接下来我核对最近的全渠道成交和企微互动");
   });
 });
