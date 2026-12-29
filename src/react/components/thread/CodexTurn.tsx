@@ -178,11 +178,23 @@ function CodexTurnInner({
   const users: CodexItemState[] = [];
   const finals: CodexItemState[] = [];
   const process: CodexItemState[] = [];
+  const customHiddenById = new Map<string, ReactNode>();
   const generatedImages: Array<{
     id: string;
     source: string;
     alt: string;
   }> = [];
+
+  const isVisibleHiddenOverride = (entry: CodexItemState): boolean => {
+    if (!config.renderItem) return false;
+    if (customHiddenById.has(entry.id)) {
+      const cached = customHiddenById.get(entry.id);
+      return cached !== undefined && cached !== null;
+    }
+    const rendered = config.renderItem(entry, turn);
+    customHiddenById.set(entry.id, rendered);
+    return rendered !== undefined && rendered !== null;
+  };
 
   let lastProcessIndex = -1;
   let lastFinalCandidateIndex = -1;
@@ -193,7 +205,10 @@ function CodexTurnInner({
       if (entry.item.phase !== "commentary") {
         lastFinalCandidateIndex = i;
       }
-    } else if (!isDefaultHiddenProcessItem(entry.item) || config.renderItem) {
+    } else if (
+      !isDefaultHiddenProcessItem(entry.item) ||
+      isVisibleHiddenOverride(entry)
+    ) {
       lastProcessIndex = i;
     }
   }
@@ -215,7 +230,10 @@ function CodexTurnInner({
     ) {
       finals.push(entry);
     } else {
-      if (isDefaultHiddenProcessItem(entry.item) && !config.renderItem) {
+      if (
+        isDefaultHiddenProcessItem(entry.item) &&
+        !isVisibleHiddenOverride(entry)
+      ) {
         continue;
       }
       process.push(entry);
@@ -241,7 +259,12 @@ function CodexTurnInner({
   const showProcess =
     turn.status !== "completed" || hasProcess || Boolean(turn.error);
 
-  const activeLabel = getActiveProcessLabel(turn, process, config);
+  const activeLabel = getActiveProcessLabel(
+    turn,
+    process,
+    finals.length > 0,
+    config,
+  );
   const finalCopyText = finals
     .map((entry) =>
       entry.item.type === "agentMessage" ? entry.item.text.trim() : "",
@@ -361,7 +384,15 @@ function CodexTurnInner({
                       )}
                     </span>
                     <div className="codex-ui-timeline-content">
-                      <CodexProcessItem itemState={entry} turn={turn} />
+                      <CodexProcessItem
+                        customContent={
+                          customHiddenById.has(entry.id)
+                            ? customHiddenById.get(entry.id)
+                            : undefined
+                        }
+                        itemState={entry}
+                        turn={turn}
+                      />
                     </div>
                   </div>
                 );
@@ -482,6 +513,7 @@ function getStepNodeState(
 function getActiveProcessLabel(
   turn: CodexTurnState,
   process: CodexItemState[],
+  hasFinals: boolean,
   config: ReturnType<typeof useCodexUiConfig>,
 ): string | null {
   if (turn.status !== "inProgress") return null;
@@ -494,9 +526,11 @@ function getActiveProcessLabel(
         : config.getToolPresentation(entry);
     if (presentation?.label) return presentation.label;
   }
+  if (hasFinals) return null;
   for (let i = process.length - 1; i >= 0; i -= 1) {
     const entry = process[i];
-    if (!entry || entry.item.type !== "agentMessage") continue;
+    if (!entry) continue;
+    if (entry.item.type !== "agentMessage") break;
     const summary = summarizeCommentaryLine(entry.item.text);
     if (summary) return summary;
   }
@@ -504,14 +538,19 @@ function getActiveProcessLabel(
 }
 
 function CodexProcessItem({
+  customContent,
   itemState,
   turn,
 }: {
+  customContent?: ReactNode;
   itemState: CodexItemState;
   turn: CodexTurnState;
 }) {
   const config = useCodexUiConfig();
-  const custom = config.renderItem?.(itemState, turn);
+  const custom =
+    customContent !== undefined
+      ? customContent
+      : config.renderItem?.(itemState, turn);
   if (custom !== undefined) return custom;
   const item = itemState.item;
   if (item.type === "agentMessage") {

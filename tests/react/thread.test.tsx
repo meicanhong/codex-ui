@@ -414,8 +414,11 @@ describe("CodexThreadView", () => {
 
     expect(processHtml).toContain("接下来我核对最近的全渠道成交和企微互动。");
     expect(finalHtml).not.toContain("接下来我核对最近的全渠道成交和企微互动。");
-    // Scheme A: collapsed by default even while inProgress, and live pill summarizes latest commentary
+    // Scheme A: collapsed by default even while inProgress, and live summary pill shows latest commentary
     expect(processHtml).not.toContain('<details class="codex-ui-process" open');
-    expect(processHtml).toContain("接下来我核对最近的全渠道成交和企微互动");
+    const summaryMatch = processHtml.match(/<summary>([\s\S]*?)<\/summary>/);
+    expect(summaryMatch?.[1]).toContain(
+      "接下来我核对最近的全渠道成交和企微互动 · ",
+    );
   });
 });
